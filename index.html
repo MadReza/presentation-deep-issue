@@ -5425,6 +5425,93 @@ const INCIDENTS = [
   "note": "Early status updates said an error in the DDoS defences amplified the attack; the final review describes it as the protection failing to disengage at one site plus a latent configuration issue."
  },
  {
+  "id": "azure-2025-east-us-2-pubsub-quorum",
+  "title": "Replicas recycled in parallel cost Azure East US 2 its network index",
+  "org": "Microsoft Azure",
+  "date": "2025-01-08",
+  "duration": "22:31 UTC on 8 January to 00:44 UTC on 11 January 2025, with impact windows varying by service",
+  "summary": "While enabling a feature in one zone of Azure's East US 2 region, engineers had to restart the replicas of an internal networking service one after another, but restarted them in parallel instead. Three data partitions lost their majority and the index data on them, so about 60% of network configurations stopped reaching the servers that needed them. Virtual machines lost connectivity, and services from Databricks to Azure SQL failed, some for more than two days, while the data was rebuilt from scratch.",
+  "mechanism": "PubSub sits between Azure's resource providers and the networking agents on each host, and also caches their configurations. The recycling should have run in series to keep each partition's data quorum; run in parallel, it cost three partitions their quorum and their indexing data. Multi-tenant PaaS services using VNet integration depended on those partitions, so impact spread beyond the zone. Rehydrating from the resource provider or restoring from backup were not feasible, so engineers rebuilt the mappings by scanning the backend data store, and had to start over when the first mapping files 'referenced an incorrect endpoint'.",
+  "numbers": [
+   "'Losing the indexing data on three partitions resulted in ~60% of network configurations not being delivered to agents from the control plane'",
+   "Scanning the backend data store for mappings 'took about 5-6 hours to complete', and 'Typically, each build takes 3-4 hours'",
+   "The mapping-file mistake was found at 3:36 UTC on 10 January; all three partitions were recovered by 19:18 UTC on 10 January, and the zone fully returned to rotation at 04:30 UTC on 11 January"
+  ],
+  "fix": "Microsoft is improving PubSub data recovery to bring recovery time under two hours, moving manual configuration changes to an automation pipeline with elevated privileges, blocking the riskiest operations except for designated experts, and re-examining zonal services so their dependencies are zone resilient. It also called its advice to customers to fail over during the incident 'an inappropriate communication'.",
+  "modes": [
+   "quorum-loss",
+   "fat-finger",
+   "untested-backups",
+   "hidden-shared-dependency"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Networking issues impacting Azure Services in East US 2 (Tracking ID PLP3-1W8)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=PLP3-1W8"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "cloudflare-2025-r2-abuse-disable",
+  "title": "An abuse-report takedown switches off Cloudflare R2",
+  "org": "Cloudflare",
+  "date": "2025-02-06",
+  "duration": "59 minutes of total R2 failure, 08:14 to 09:13 UTC; a smaller secondary impact on Durable Objects lasted until 09:36 UTC",
+  "summary": "An employee handling a report about a phishing site stored on Cloudflare's R2 storage service took an action that disabled the whole R2 front end instead of the one bucket in the report. Every request to R2 failed for 59 minutes, and products built on it, such as Stream, Images and Vectorize, failed too. The internal admin tool that could have switched R2 back on also depended on R2, so a team with lower-level access had to restore it.",
+  "mechanism": "Cloudflare's abuse-processing systems 'were not explicitly configured to identify these accounts and block disablement actions against them', so 'the system allowed the operator to (incorrectly) disable the R2 Gateway service'. The admin tooling for re-enabling it 'was unavailable because it relies on R2', so the on-call engineers escalated to an operations team with lower-level access, then forced a redeployment to rebuild the gateway's routing. As clients reconnected, the 'stampeding horde' briefly raised error rates in Durable Objects, which holds R2's metadata.",
+  "numbers": [
+   "'All customers using Cloudflare R2 would have observed a 100% failure rate against their R2 buckets and objects during the primary incident window'",
+   "08:46 UTC: 'On-call attempts to re-enable the R2 Gateway service using our internal admin tooling, however this tooling was unavailable because it relies on R2'",
+   "Log Delivery jobs sending to R2 'would have experienced up to 13.6% data loss during the incident'",
+   "Reconnecting clients caused 'a 0.09% increase in error rates in calls to Durable Objects running in North America' from 09:13 to 09:36 UTC"
+  ],
+  "fix": "Cloudflare added guardrails in its Admin API against disabling services in internal accounts and switched off product disablement in the abuse review UI. It is restricting such actions to a smaller group of senior operators with two-party approval, and changing how internal accounts are provisioned so protection no longer depends on correct tagging.",
+  "modes": [
+   "confusing-ui",
+   "fat-finger",
+   "circular-dependency",
+   "backlog-replay-surge"
+  ],
+  "source": {
+   "title": "Cloudflare incident on February 6, 2025",
+   "publisher": "Cloudflare Blog (Matt Silverlock and Javier Castro)",
+   "url": "https://blog.cloudflare.com/cloudflare-incident-on-february-6-2025/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "cloudflare-2025-r2-credential-rotation",
+  "title": "Rotated R2 credentials land on the wrong Worker",
+  "org": "Cloudflare",
+  "date": "2025-03-21",
+  "duration": "'1 hour and 7 minutes', 21:38 to 22:45 UTC",
+  "summary": "While changing the secret key that the front end of Cloudflare's R2 storage uses to reach its storage backend, the team deployed the new key to a development copy of the service instead of production. The old key was then deleted as planned, and production could no longer authenticate. Every write to R2 failed, and about 35% of reads failed. The errors built up slowly, and engineers first suspected the new key had not propagated.",
+  "mechanism": "Both 'wrangler secret put' and 'wrangler deploy' commands default to the default environment if the --env parameter is not included. The team left it out of both, so the new credentials went to the Worker for the default environment, and a later attempt to redeploy fresh credentials repeated the mistake. Deleting the old credentials then broke production's authentication, but the deletion reached storage with a delay, so availability fell gradually. Cloudflare said the incident lasted longer than it should have because it 'didn't have proper visibility into which credentials were being used'.",
+  "numbers": [
+   "'During the incident window, 100% of write operations failed and approximately 35% of read operations to R2 failed globally'",
+   "New credentials were deployed at 20:19 UTC and the old ones removed at 20:37 UTC; impact began at 21:38 UTC and was 'gradual and not immediately obvious because there was a delay in the propagation of the previous credential deletion'",
+   "Image uploads, Stream uploads, and Vectorize inserts and upserts failed at 100%; log delivery was delayed by 'up to 70 minutes'"
+  ],
+  "fix": "Cloudflare now logs a suffix of the credential ID in use and requires confirming that the new ID appears in storage logs before deleting the old one. Key rotation must go through its hotfix release tooling, which enforces the environment, and the two-person check is now written into the procedure.",
+  "modes": [
+   "secret-rotation-failure",
+   "wrong-environment",
+   "null-and-defaults"
+  ],
+  "source": {
+   "title": "Cloudflare incident on March 21, 2025",
+   "publisher": "Cloudflare Blog (Phillip Jones)",
+   "url": "https://blog.cloudflare.com/cloudflare-incident-march-21-2025/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
   "id": "circleci-2025-stale-statistics",
   "title": "CircleCI's upgraded database runs every query against disk",
   "org": "CircleCI",
@@ -5451,6 +5538,97 @@ const INCIDENTS = [
   "extra": [],
   "primary": true,
   "note": "The report's title and timeline say April 4, but its summary says April 3."
+ },
+ {
+  "id": "spotify-2025-envoy-filter-order",
+  "title": "Reordering Envoy filters crashes Spotify's whole perimeter at once",
+  "org": "Spotify",
+  "date": "2025-04-16",
+  "duration": "'between 12:20 and 15:45 UTC'; the post's timeline has all traffic back to normal at 15:40 UTC",
+  "summary": "Spotify changed the order of the custom filters in Envoy, the proxy that receives all user traffic, and judged the change low risk, so it went to every region at the same time. The new order triggered a bug in one filter, and every Envoy instance crashed at once. Restarts plus app retries produced a huge spike, and a memory setting that had never mattered before made Kubernetes kill each new instance as soon as traffic arrived. Most users worldwide were cut off, except in Asia Pacific, where traffic was lower at that time of day.",
+  "mechanism": "'This change was deemed low risk and as such we applied it to all regions at the same time.' The crash 'happened simultaneously on all Envoy instances', and their immediate restart, 'combined with client side application retry logic, created an unprecedented load spike'. Then 'Envoy instances were continuously cycled by Kubernetes as the Envoy max heap size was set higher than the allowed memory limit': each new instance took a flood of traffic, went over the limit and was killed. Spotify broke the cycle by adding perimeter capacity until instances stayed under the limit.",
+  "numbers": [
+   "12:18 UTC the filter order changed and all Envoy instances crashed; by 12:28 UTC there was 'no traffic worldwide except for the Asia Pacific region'",
+   "Traffic fully recovered in the European regions at 14:20 UTC and in the US regions at 15:10 UTC"
+  ],
+  "fix": "Spotify fixed the filter bug and the mismatch between the Envoy heap size and the Kubernetes memory limit, and said it will improve how configuration changes roll out to its perimeter and how quickly its monitoring catches such problems.",
+  "modes": [
+   "global-rollout",
+   "bad-config-push",
+   "thundering-herd",
+   "cold-start"
+  ],
+  "source": {
+   "title": "Incident Report: Spotify Outage on April 16, 2025",
+   "publisher": "Spotify Engineering, May 9, 2025",
+   "url": "https://engineering.atspotify.com/2025/5/incident-report-spotify-outage-on-april-16-2025"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "zoom-2025-registry-server-block",
+  "title": "A registry block takes zoom.us off the Internet",
+  "org": "Zoom",
+  "date": "2025-04-16",
+  "duration": "Reported at 11:25 AM PDT and resolved at 1:12 PM PDT on April 16, 2025",
+  "summary": "Zoom's own servers were working, but nobody could find them: the domain registry, GoDaddy Registry, had blocked zoom.us after a miscommunication with Zoom's registrar. Starting, joining or scheduling a meeting needs a DNS lookup of zoom.us, so all of those failed, while calls already in progress carried on. After the block was lifted, cached DNS answers kept some users offline a little longer.",
+  "mechanism": "'Zoom's domain name servers were properly replying to requests', but 'the domain zoom.us was unavailable due to a server block by GoDaddy Registry. This block was the result of a communication error between Zoom’s domain registrar, Markmonitor, and GoDaddy Registry, which resulted in GoDaddy Registry mistakenly shutting down the zoom.us domain.' 'Any start, join, or schedule meetings actions were unable to be completed successfully since the requests required a DNS lookup'. Once the block was removed, cached DNS entries meant 'it took a few additional minutes to propagate across all Internet infrastructure'.",
+  "numbers": [
+   "'Reported: April 16, 2025 11:25 AM PDT'; 'Resolved: April 16, 2025 1:12 PM PDT'",
+   "'End users who had already joined Zoom meetings or Zoom phone calls were not impacted'",
+   "'There was no product, security, network failure, or Distributed Denial of Service (DDoS) attack at Zoom during the outage'"
+  ],
+  "fix": "'GoDaddy Registry and Markmonitor have already put in place a registry lock that restricts server block commands from being placed on the zoom.us domain', and Zoom worked with both on further technical and process changes.",
+  "modes": [
+   "third-party-outage",
+   "dns-failure",
+   "dns-ttl-trap"
+  ],
+  "source": {
+   "title": "Issue with multiple Zoom Services (incident report, April 16, 2025)",
+   "publisher": "Zoom Status",
+   "url": "https://www.zoomstatus.com/incidents/pw9r9vnq5rvk"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "sentinelone-2025-empty-route-table",
+  "title": "A retiring control system restores an empty route table at SentinelOne",
+  "org": "SentinelOne",
+  "date": "2025-05-29",
+  "duration": "From 13:37 UTC on May 29, 2025; all routes were restored by 20:05 UTC, and the data ingestion backlog was cleared and service fully restored by 10:00 UTC on May 30",
+  "summary": "SentinelOne was moving its cloud infrastructure to a new setup managed as code, while an older control system was being retired. Creating a new account woke up the old system, which compared configurations, decided the network routes were wrong and restored an empty backup, deleting the routes and DNS rules that connect its platform. Customers' computers stayed protected, but security teams in every region lost access to their consoles and data for hours while engineers rebuilt the routes by hand.",
+  "mechanism": "'The deletion occurred after a soon-to-be-deprecated (i.e. outgoing) control system was triggered by the creation of a new account.' Its configuration comparison function 'misidentified discrepancies', and 'As this outgoing control system is no longer our source of truth for network configurations, it restored an empty route table.' Network settings had historically been managed by hand outside infrastructure as code, and customers were split between the old and new architectures, which slowed recovery. Some AWS Transit Gateway routes had to be restored manually, and the company had no status page independent of its production AWS infrastructure.",
+  "numbers": [
+   "13:37 UTC routes removed; 13:50 UTC monitoring alerts; 14:27 UTC missing Transit Gateway routes identified; 20:05 UTC 'manual restoration of all routes was completed'",
+   "'Root Cause: The outgoing cloud management function contained a flaw that restored an empty backup of the AWS Transit Gateway route table.'",
+   "'customer endpoints remained protected, but security teams were unable to access the management console and related services'"
+  ],
+  "fix": "SentinelOne is auditing EventBridge and similar sources of automatically triggered functions so the outgoing control code cannot run, accelerating the move of all systems to the new architecture, backing up Transit Gateway state and testing recovery automation, and bringing forward an independently operated public status page.",
+  "modes": [
+   "automation-at-scale",
+   "config-drift",
+   "accidental-deletion",
+   "monitoring-shares-fate"
+  ],
+  "source": {
+   "title": "Official Root Cause Analysis (RCA) for SentinelOne Global Service Interruption – May 29, 2025",
+   "publisher": "SentinelOne blog",
+   "url": "https://www.sentinelone.com/blog/update-on-may-29-outage/"
+  },
+  "extra": [
+   {
+    "title": "Official Root Cause Analysis for the May 29, 2025 service interruption (Internet Archive copy)",
+    "publisher": "SentinelOne (archived)",
+    "url": "https://web.archive.org/web/20251009121117/https://www.sentinelone.com/blog/update-on-may-29-outage/"
+   }
+  ],
+  "primary": true,
+  "note": "SentinelOne's site refused automated reading, so the post was read through an Internet Archive copy."
  },
  {
   "id": "heroku-os-update-outage-2025",
@@ -5556,6 +5734,183 @@ const INCIDENTS = [
   "note": "Cloudflare's post does not name the storage provider. It was widely reported to be Google Cloud, whose own outage began a minute earlier."
  },
  {
+  "id": "cloudflare-2025-1111-service-topology",
+  "title": "A dormant configuration error withdraws 1.1.1.1 worldwide",
+  "org": "Cloudflare",
+  "date": "2025-07-14",
+  "duration": "62 minutes, 21:52 to 22:54 UTC",
+  "summary": "Cloudflare's free public DNS resolver, 1.1.1.1, disappeared from the Internet for an hour, and for many of its users that meant almost nothing online worked. A configuration mistake made on June 6 had attached the resolver's addresses to a new regional service that was not yet in use. Nothing happened until July 14, when a routine change to that unused service told Cloudflare's network to stop announcing the resolver's addresses everywhere at once.",
+  "mechanism": "A June 6 release preparing a service topology for a future Data Localization Suite service inadvertently included the 1.1.1.1 Resolver prefixes. On July 14 a change attached an offline test location to that service, which 'triggered a refresh of network configuration globally' and cut the resolver's topology 'from all locations down to a single, offline location', withdrawing its routes. The legacy addressing system, kept in sync with a newer one during a migration, had no progressive deployment, so the change reached every data center without canaries. The revert brought most traffic back, but the rest waited for edge servers whose IP bindings had been removed to be reconfigured.",
+  "numbers": [
+   "'The majority of 1.1.1.1 users globally were affected'",
+   "The error was introduced at 17:38 UTC on 2025-06-06 with no impact; the triggering change came at 21:48 UTC on July 14, alerts at 22:01 and the revert at 22:20",
+   "The revert restored traffic 'to roughly 77% of what they were prior to the incident', because 'approximately 23% of the fleet of edge servers had been automatically reconfigured to remove required IP bindings'",
+   "A BGP origin hijack of 1.1.1.0/24 by Tata Communications India (AS4755) became visible once Cloudflare's routes were withdrawn; Cloudflare says 'this BGP hijack was not the cause of the outage'"
+  ],
+  "fix": "Cloudflare is deprecating the legacy addressing systems and moving addressing changes to staged, health-monitored deployments that can be rolled back early.",
+  "modes": [
+   "bgp-withdrawal",
+   "bad-config-push",
+   "global-rollout",
+   "dns-failure"
+  ],
+  "source": {
+   "title": "Cloudflare 1.1.1.1 incident on July 14, 2025",
+   "publisher": "Cloudflare Blog (Ash Pallarito and Joe Abley)",
+   "url": "https://blog.cloudflare.com/cloudflare-1-1-1-1-incident-on-july-14-2025/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "anthropic-2025-three-quality-bugs",
+  "title": "Three overlapping infrastructure bugs quietly degrade Claude's answers",
+  "org": "Anthropic",
+  "date": "2025-08-05",
+  "duration": "Intermittent from August 5, 2025, when the first bug was introduced, until the last fixes finished rolling out on September 18",
+  "summary": "Between August and early September 2025, some people using Claude got noticeably worse answers, and at first their reports were hard to tell apart from ordinary variation in feedback. Three separate infrastructure bugs overlapped: some requests went to servers configured for a much longer context window, a misconfiguration on TPU servers occasionally produced stray Thai or Chinese characters in English answers, and a rewrite of the token-sampling code exposed a compiler bug. Nothing was down, and Anthropic's evaluations did not catch what users saw.",
+  "mechanism": "A routing bug sent some Sonnet 4 requests to servers set up for the 1M-token context window, and on August 29 'a routine load balancing change unintentionally increased the number of short-context requests routed to the 1M context servers'; routing was sticky, so affected users kept landing on the wrong servers. On TPUs, a 'runtime performance optimization occasionally assigned a high probability to tokens that should rarely be produced'. A sampling rewrite removed a December 2024 workaround and exposed a miscompilation in approximate top-k on XLA:TPU: 'The December workaround had been inadvertently masking this problem.' 'The evaluations we ran simply didn't capture the degradation users were reporting', and privacy controls limit engineers' access to conversations.",
+  "numbers": [
+   "'The first bug was introduced on August 5, affecting approximately 0.8% of requests made to Sonnet 4'",
+   "'At the worst impacted hour on August 31, 16% of Sonnet 4 requests were affected'",
+   "'Approximately 30% of Claude Code users who made requests during this period had at least one message routed to the wrong server type, resulting in degraded responses'"
+  ],
+  "fix": "Anthropic fixed the routing logic, rolled back the TPU misconfiguration and added deployment tests for unexpected character output, and switched from approximate to exact top-k with more operations in fp32. It is building more sensitive quality evaluations, running them continuously on production systems, and developing tools to debug user feedback without weakening privacy.",
+  "modes": [
+   "silent-data-corruption",
+   "change-collision",
+   "averages-hide-tail"
+  ],
+  "source": {
+   "title": "A postmortem of three recent issues",
+   "publisher": "Anthropic, September 17, 2025",
+   "url": "https://www.anthropic.com/research/a-postmortem-of-three-recent-issues"
+  },
+  "extra": [],
+  "primary": true,
+  "note": "A quality degradation rather than an outage: requests were answered, some of them with worse output."
+ },
+ {
+  "id": "cloudflare-2025-us-east-1-congestion",
+  "title": "One customer's traffic congests Cloudflare's links to AWS us-east-1",
+  "org": "Cloudflare",
+  "date": "2025-08-21",
+  "duration": "Impact from 16:27 UTC, 'substantially reduced by 19:38 UTC, with intermittent latency increases continuing until 20:18 UTC'",
+  "summary": "A single Cloudflare customer began requesting so much cached content from servers in AWS's us-east-1 region that the replies filled every direct link between Cloudflare and AWS in Ashburn, Virginia. Many other customers whose servers ran in us-east-1 saw slow responses, packet loss and failed connections. AWS tried to help by withdrawing routes from the congested links, which pushed the traffic onto other links that then filled up too.",
+  "mechanism": "The customer's requests from AWS us-east-1 for objects in Cloudflare's cache generated response traffic that 'saturated all available direct peering connections between Cloudflare and AWS'. AWS withdrew some BGP advertisements on the congested links, rerouting traffic through an offsite interconnection switch whose links also saturated. One direct link was already running at half capacity after an earlier failure, and the interconnect to the offsite switch was due for a capacity upgrade. Router queues filled and dropped packets until Cloudflare rate-limited the customer and re-engineered traffic.",
+  "numbers": [
+   "16:27 UTC: 'Traffic surge for single customer begins, doubling total traffic from Cloudflare to AWS'",
+   "19:05 UTC: 'Rate limiting of single customer causing traffic surge decreases congestion'",
+   "AWS began reverting its BGP withdrawals at 19:45 UTC and finished normalizing its announcements at 20:07 UTC"
+  ],
+  "fix": "Cloudflare is building a way to deprioritize one customer's traffic when it congests the network, speeding up its interconnect upgrades, and working with AWS so that their traffic-engineering actions do not conflict. Longer term it plans per-customer network budgets.",
+  "modes": [
+   "noisy-neighbor",
+   "network-congestion",
+   "no-headroom"
+  ],
+  "source": {
+   "title": "Cloudflare incident on August 21, 2025",
+   "publisher": "Cloudflare Blog (David Tuber, Emily Music and Bryton Herdes)",
+   "url": "https://blog.cloudflare.com/cloudflare-incident-on-august-21-2025/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "pagerduty-2025-kafka-producer-per-request",
+  "title": "A new Kafka producer per API request takes down PagerDuty's event pipeline",
+  "org": "PagerDuty",
+  "date": "2025-08-28",
+  "duration": "From 03:53 UTC until all services were back to normal at 10:10 UTC on August 28, 2025; a recurrence from 16:38 UTC had about 50 minutes of customer impact, with full restoration by 20:24 UTC",
+  "summary": "PagerDuty, which many companies rely on to wake their engineers during outages, was itself partly down for hours. A new feature, rolled out gradually, created a fresh Kafka producer for every API request instead of reusing one, and the Kafka brokers ran out of memory keeping track of millions of them. The failure spread to everything built on Kafka: incoming events were rejected, notifications were delayed and the public status page stopped updating. Nobody linked the feature to the outage, its rollout was raised the same day, and the outage came back.",
+  "mechanism": "'a new Kafka producer was instantiated for every API request, rather than using a single Kafka producer to produce messages'. Brokers keep metadata for every producer, so heap use crept up until the JVMs thrashed in garbage collection and ran out of memory, first on one broker and then across the cluster. Given Kafka settings instead of a producer instance, the Scala connector library created a new producer on every send(), with no explicit 'new' to hint at it. The feature was enabled through configuration rather than a deployment, which hid the link: responders doubled the heap, then the owning team raised the rollout from 25% to 75% and re-triggered the failure until the feature was rolled back.",
+  "numbers": [
+   "'Kafka ended up tracking nearly 4.2 million extra producers per hour at peak. This is 84 times higher than our typical number of new producers.'",
+   "API events: 'At incident peak ~95% event rejection' for 38 minutes; 18.87% of incident create requests returned a 5xx response",
+   "'18 of 19 high-urgency pages during the incident were webhook-related, causing us to miss important signals about our core API errors', and 'the public status page was not updated for the first two hours due to an automation failure'"
+  ],
+  "fix": "PagerDuty is expanding JVM and Kafka monitoring of heap, garbage collection and producer health, mapping service dependencies, adding stricter change guardrails and slower ramp-ups after major incidents, removing the dependency that blocked status-page automation, and drilling incident workflows such as status-page failover every month.",
+  "modes": [
+   "cascading-failure",
+   "alert-fatigue",
+   "monitoring-shares-fate"
+  ],
+  "source": {
+   "title": "August 28 Kafka Outages – What Happened and How We’re Improving",
+   "publisher": "PagerDuty Engineering Blog, September 4, 2025",
+   "url": "https://www.pagerduty.com/eng/august-28-kafka-outages-what-happened-and-how-were-improving/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "cloudflare-2025-dashboard-useeffect-loop",
+  "title": "A dashboard bug floods the service that authorizes Cloudflare's API",
+  "org": "Cloudflare",
+  "date": "2025-09-12",
+  "duration": "17:57 to 19:12 UTC; the API itself was severely affected in two periods within that window",
+  "summary": "A new version of the Cloudflare dashboard called one internal API many times on every page render instead of once. That service, the Tenant Service, is part of how Cloudflare decides whether any API request is allowed, so when it was overwhelmed, the dashboard and many of Cloudflare's APIs failed with it. Restarting it made every open dashboard sign in again at the same moment, and a patch meant to help caused a second API outage.",
+  "mechanism": "The API calls 'were managed by a React useEffect hook, but we mistakenly included a problematic object in its dependency array'. The object was recreated on every state or prop change, so the call 'executed many times during a single dashboard render', including retries on failure. The extra load coincided with a Tenant Service deployment and overwhelmed the service. Without it, API request authorization could not be evaluated, so requests returned 5xx errors. When the service restarted, every dashboard re-authenticated at once, a thundering herd amplified by the bug.",
+  "numbers": [
+   "16:32 UTC: the dashboard release with the bug; 17:50 UTC: a new Tenant API Service version; 17:57 UTC: impact starts",
+   "18:17 UTC: after more resources were added, 'the Cloudflare API climbs to 98% availability, but the dashboard does not recover'",
+   "18:58 UTC: a new Tenant Service version 'was ultimately a bad change and causes API Impact again'; it was reverted at 19:12 UTC and dashboard availability returned to 100%"
+  ],
+  "fix": "Cloudflare hotfixed the dashboard loop and is adding random delays to dashboard retries. It gave the Tenant Service substantially more capacity with alerts before it nears its limits, is moving it to Argo Rollouts for automatic rollback, and will tag dashboard requests as new or retried.",
+  "modes": [
+   "central-auth-every-hop",
+   "abusive-client",
+   "thundering-herd",
+   "auth-system-failure"
+  ],
+  "source": {
+   "title": "A deep dive into Cloudflare's September 12, 2025 dashboard and API outage",
+   "publisher": "Cloudflare Blog (Tom Lianza and Joaquin Madruga)",
+   "url": "https://blog.cloudflare.com/deep-dive-into-cloudflares-sept-12-dashboard-and-api-outage/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "azure-front-door-2025-protection-bypass",
+  "title": "A cleanup bypasses Azure Front Door's safety net and crashes edge sites",
+  "org": "Microsoft Azure",
+  "date": "2025-10-09",
+  "duration": "07:50 to 16:00 UTC on 9 October 2025 for Front Door, with availability restored by 12:50 UTC; a follow-on management portal outage ran from 19:43 to 23:59 UTC",
+  "summary": "Azure Front Door's automated protection layer had caught bad configuration data produced by a bug and kept it away from the servers that carry traffic. During a manual cleanup of that data, engineers bypassed the protection layer, the bad data reached the edge, and it crashed edge sites across Europe and Africa. Traffic moved to neighbouring sites and overloaded them, and the Azure Portal suffered too. That evening, scripts used to move the portals back onto Front Door quietly dropped a setting, and the portals failed again.",
+  "mechanism": "A control-plane defect rolled out six weeks earlier produced erroneous metadata after 'a particular sequence of profile update operations'. The protection layer intercepted it, but 'Since the automated protection system was blocking the impacted customer tenant profile updates in the initial stage, we temporarily bypassed it to allow the cleanup of the tenant configuration to proceed.' The metadata then hit a data-plane bug, and load shifted onto healthy edge sites just as business-hours traffic rose, pushing them past their thresholds. In the evening, migration scripts 'used an API version that predated the introduction of that value', so the value was silently removed and the Front Door route failed its health checks.",
+  "numbers": [
+   "'Peak failure rates for AFD reached approximately 17% in Africa, 6% in Europe, and 2.7% in Asia Pacific and the Middle East'",
+   "'approximately 26% of AFD data plane infrastructure resources in these regions were impacted'",
+   "In the evening outage, 'approximately 45% of customers using the management portals experienced some form of impact'"
+  ],
+  "fix": "Microsoft changed its procedures so the configuration protection system is not bypassed for any operation, fixed both defects, and is building validation of runtime configuration against a replica of the live data plane. It moved its migration scripts to current API versions and is automating portal failover away from Front Door.",
+  "modes": [
+   "corrupted-state-propagation",
+   "cascading-failure",
+   "contract-drift"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Azure Front Door – Access issues in multiple regions (Tracking ID QNBQ-5W8)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=QNBQ-5W8"
+  },
+  "extra": [
+   {
+    "title": "Post Incident Review (PIR) – Azure Portal and other management portals – Access issues in multiple regions (Tracking ID QKNQ-PB8)",
+    "publisher": "Microsoft Azure status history",
+    "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=QKNQ-PB8"
+   }
+  ],
+  "primary": true,
+  "note": null
+ },
+ {
   "id": "aws-2025-dynamodb-dns-race",
   "title": "DynamoDB DNS race condition empties us-east-1 endpoint",
   "org": "Amazon Web Services",
@@ -5650,6 +6005,146 @@ const INCIDENTS = [
   "note": null
  },
  {
+  "id": "cloudflare-2025-killswitch-nil-execute",
+  "title": "A WAF killswitch trips a years-old Lua bug at Cloudflare",
+  "org": "Cloudflare",
+  "date": "2025-12-05",
+  "duration": "'~25 minutes total impact', 08:47 to 09:12 UTC",
+  "summary": "Seventeen days after its November 18 outage, Cloudflare was rushing to protect customers from a critical vulnerability in React Server Components. While raising the amount of each request its firewall inspects, the team switched off an internal testing tool with a configuration change that reached every server within seconds. On its older proxy software, that switch hit a bug that had gone unnoticed for years, and every site in the affected setup returned errors for about 25 minutes.",
+  "mechanism": "To mitigate CVE-2025-55182, Cloudflare was gradually raising the WAF's request-body buffer from 128KB to 1MB. An internal WAF testing tool did not support the larger size, so engineers turned it off through the global configuration system, which 'does not perform gradual rollouts'. The killswitch had never been applied to a rule with the 'execute' action. In the FL1 proxy the skipped rule left no rule_result.execute object, and Lua raised an error indexing a nil value, returning HTTP 500 for customers on FL1 with the Cloudflare Managed Ruleset deployed. The Rust-based FL2 proxy did not have the error.",
+  "numbers": [
+   "Impacted customers accounted for 'approximately 28% of all HTTP traffic served by Cloudflare'",
+   "08:47 UTC change deployed; 08:48 full impact; 08:50 automated alerts; 09:11 change reverted; 09:12 'Revert fully propagated, all traffic restored'",
+   "The Lua error was 'a straightforward error in the code, which had existed undetected for many years'"
+  ],
+  "fix": "Cloudflare locked down all changes to its network until better mitigation and rollback systems were in place. It committed to staged, health-checked rollouts with quick rollback for configuration data, streamlined break-glass access, and fail-open error handling in place of hard failures across its data plane.",
+  "modes": [
+   "emergency-patch",
+   "security-tool-outage",
+   "global-rollout",
+   "null-and-defaults"
+  ],
+  "source": {
+   "title": "Cloudflare outage on December 5, 2025",
+   "publisher": "Cloudflare Blog (Dane Knecht)",
+   "url": "https://blog.cloudflare.com/5-december-2025-outage/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "azure-2025-arm-key-auto-rotation",
+  "title": "An unintended key rotation locks Azure Resource Manager out of its policies",
+  "org": "Microsoft Azure",
+  "date": "2025-12-08",
+  "duration": "11:04 to 14:13 EST on 8 December 2025 for Azure Government; a similar rotation had hit Azure in China earlier the same day",
+  "summary": "Azure Resource Manager, the gateway for every management operation in Azure, reads its authorization policies from databases protected by an access key that was meant to be rotated only by hand. When those databases were enrolled in Microsoft's internal key-management service, automatic rotation was left switched on by mistake, and when its timer fired the key changed underneath ARM. In every Azure Government region, creating or managing resources failed. Azure in China had suffered the same failure hours earlier, because both keys had been created on the same day in February and their timers ran out hours apart.",
+  "mechanism": "ARM authorizes operations using policies 'stored in Cosmos DB accounts that are replicated to all regions'. It used the account key in a manual mode, meaning any rotation had to be coordinated so traffic could move to another key first. But the accounts were 'intentionally onboarded to the Microsoft internal service which governs the account key lifecycle, but unintentionally configured with the option to automatically rotate the keys enabled.' Because the policy data is replicated globally, all Azure Government regions failed together. After the China incident, Microsoft says 'we did not have a sufficient understanding of the inadvertent key rotation to be able to prevent impact in the second sovereign cloud, Azure Government.'",
+  "numbers": [
+   "'Both the Azure Government and Azure in China sovereign cloud had their (separate but equivalent) keys created on the same day, starting completely independent timers, back in February 2025 – so each was inadvertently rotated on their respective timers, approximately three hours apart.'",
+   "11:04 EST impact began; 11:07 engineers engaged; 11:38 a fix for the authentication components began; 13:58 ARM instances restarted to speed mitigation; 14:13 impact mitigated"
+  ],
+  "fix": "Microsoft audited every cloud for other manual keys misconfigured to auto-rotate, paused automated rotation of managed keys until key-usage signals are available, is migrating ARM's Cosmos DB accounts to properly auto-rotated keys, and is adding Cosmos DB controls that block regenerating keys that are still in use.",
+  "modes": [
+   "credential-expiry",
+   "secret-rotation-failure",
+   "auth-system-failure"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Azure Resource Manager – Service management failures affecting Azure Government (Tracking ID ML7_-DWG)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=ML7_-DWG"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "cloudflare-2026-1111-cname-order",
+  "title": "1.1.1.1 reorders DNS answers and breaks older clients",
+  "org": "Cloudflare",
+  "date": "2026-01-08",
+  "duration": "The global release started at 23:48 UTC on January 7; the revert completed and impact ended at 19:55 UTC on January 8",
+  "summary": "To save memory, Cloudflare changed how its 1.1.1.1 resolver assembles DNS answers, and some answers began listing an alias after the address it points to instead of before it. Most software didn't care, but some widely used clients did: the standard lookup function in Linux's glibc treated those answers as empty, and three models of Cisco switches went into reboot loops. The DNS standard, written in 1987, never clearly says which order is required.",
+  "mechanism": "A change to how 1.1.1.1 fills in partially expired CNAME chains appended the CNAME records to the existing answer instead of putting them first. Clients that read the answer section in order, such as glibc's getaddrinfo, track the name they expect next and skip records that don't match it, so an address placed before its CNAME was ignored and the response looked empty. RFC 1034 describes the answer as 'possibly preface by one or more CNAME RRs' but uses no normative MUST or SHOULD, and Cloudflare 'did not have any tests asserting the behavior remains consistent'.",
+  "numbers": [
+   "The reordering was introduced on 2025-12-02 and released to the testing environment on 2025-12-10",
+   "The global release reached 90% of servers at 17:40 UTC on January 8; the incident was declared at 18:19 and the release reverted at 18:27",
+   "Affected Cisco switches 'experienced spontaneous reboot loops when they received a response containing the reordered CNAMEs'"
+  ],
+  "fix": "Cloudflare reverted the reordering, said it does not intend to change the order in the future, and proposed an Internet-Draft at the IETF to make the order of CNAME records in DNS responses explicit.",
+  "modes": [
+   "contract-drift",
+   "dns-failure"
+  ],
+  "source": {
+   "title": "What came first: the CNAME or the A record?",
+   "publisher": "Cloudflare Blog (Sebastiaan Neuteboom)",
+   "url": "https://blog.cloudflare.com/cname-a-record-order-dns-standards/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "gmail-2026-spam-check-retry-storm",
+  "title": "A retry storm overwhelms Gmail's spam checking",
+  "org": "Google (Gmail)",
+  "date": "2026-01-24",
+  "duration": "'4 hours and 53 minutes', 05:02 to 09:55 US/Pacific on January 24, 2026",
+  "summary": "A brief error in one part of Gmail's mail-processing pipeline set off a retry mechanism designed for exactly that kind of hiccup, and the retries overwhelmed Gmail's spam-checking systems for hours. Mail kept arriving, but much of it was not fully classified: users saw warnings that messages had not been scanned for spam, promotional and social labels went missing, and some mail was delayed by up to 10 minutes.",
+  "mechanism": "'While the initial error was temporary, the system's response to it caused the impact. A retry mechanism, designed to handle such transient failures, generated a massive and sustained volume of retry traffic.' The 'cascading retry storm overwhelmed the capacity of multiple backend systems for several hours'. Engineers added capacity, including an emergency increase for an abuse-detection service, switched off non-essential features, and reduced retries with emergency rate limiting at the top of the stack to shed load. The fixes Google lists include making service deadlines propagate and be honoured across the spam classification stack.",
+  "numbers": [
+   "Users saw a banner: 'Be careful with this message. Gmail hasn't scanned this message for spam, unverified senders, or harmful software.'",
+   "'Impacted messages experienced delivery delays, up to 10 minutes. However, there were no instances of lost emails or erroneously delivered during this period.'",
+   "Automated monitoring alerted engineers at 05:12 US/Pacific; the final incident report was posted on February 6, 2026"
+  ],
+  "fix": "Google is adding criticality-aware load shedding across the spam system, tuning delivery retries so they cannot overwhelm downstream services, making sure deadlines propagate through the classification stack, giving anti-abuse systems more memory and compute, and strengthening emergency controls for manual traffic tuning.",
+  "modes": [
+   "retry-storm",
+   "no-load-shedding",
+   "timeout-mismatch"
+  ],
+  "source": {
+   "title": "Incident affecting Gmail, January 24, 2026 (incident report, February 6, 2026)",
+   "publisher": "Google Workspace Status Dashboard",
+   "url": "https://www.google.com/appsstatus/dashboard/incidents/NNnDkY9CJ36annsfytjQ"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "azure-2026-storage-anonymous-access-policy",
+  "title": "A security policy locks Azure VMs out of their extension packages",
+  "org": "Microsoft Azure",
+  "date": "2026-02-02",
+  "duration": "18:03 UTC on 2 February to about 00:30 UTC on 3 February 2026; a follow-on managed identity outage in East US and West US lasted from 00:08 to 06:05 UTC on 3 February",
+  "summary": "An automated workflow meant to switch off anonymous access on Microsoft-managed storage accounts, a sensible security setting, was applied by mistake to the accounts that hold the small packages Azure VMs download while they are being set up. Creating and scaling VMs and Kubernetes nodes failed across many regions, and GitHub Actions jobs in every region waited for runners that never arrived. When access was restored, the backlog of resumed work and retries overwhelmed Azure's managed identity service in East US and then West US.",
+  "mechanism": "'Due to a data synchronization problem in the targeting logic', the policy also hit storage accounts 'intentionally configured to allow anonymous read access for platform functionality'. It was rolled out region by region, but a health assessment defect 'caused the incorrect targeting state to propagate broadly across public cloud regions in a short time window'. Restoring access let blocked workflows resume at once, and 'Automatic retry behaviors in upstream components' amplified traffic to the managed identity backend; resilient routing then carried the retries from East US to West US. Two rounds of scale-out could not keep up, so engineers removed all traffic, repaired the nodes and ramped traffic back gradually.",
+  "numbers": [
+   "18:03 UTC impact began; 21:18 UTC the remediation workflow was identified and disabled; 00:30 UTC all extension storage accounts were re-enabled, ending impact outside East US and West US",
+   "Managed identity scale-outs completed at 00:50 and 02:00 UTC, but 'the new resources were still unable to handle the traffic volume due to the increasing backlog of retried requests'",
+   "03:55 UTC: Microsoft began removing all traffic so the infrastructure 'could be repaired without load'; backlogged operations completed at 06:05 UTC"
+  ],
+  "fix": "Microsoft is fixing the data synchronization defect, bringing the remediation workflow under its safe deployment practices with health indicators, and practising its rollback. It is strengthening throttling so retry storms cannot overwhelm the managed identity service, adding capacity headroom, and improving regional isolation so a failure in one region does not cascade into its pair.",
+  "modes": [
+   "security-tool-outage",
+   "automation-at-scale",
+   "backlog-replay-surge",
+   "retry-amplification"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Virtual Machines, Managed identities for Azure resources, and dependent services – Service management issues in multiple regions (Tracking ID FNJ8-VQZ)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=FNJ8-VQZ"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
   "id": "github-2026-auth-db-cache-ttl",
   "title": "GitHub's authentication database buckles under a shortened cache TTL",
   "org": "GitHub",
@@ -5680,6 +6175,100 @@ const INCIDENTS = [
   "note": null
  },
  {
+  "id": "supabase-2026-vpc-block-public-access",
+  "title": "A monitoring deploy switches on AWS's regional internet block at Supabase",
+  "org": "Supabase",
+  "date": "2026-02-12",
+  "duration": "'3 hours and 42 minutes', from 21:12 UTC on February 12 to full recovery at 00:54 UTC on February 13, 2026 (the post's timeline says services were restored at 00:57)",
+  "summary": "Supabase deployed a new internal monitoring service into an AWS account that also held production systems in the us-east-2 (Ohio) region. A shared building block in that deployment switched on VPC Block Public Access, an AWS compliance feature that blocks all internet traffic for a whole region, and exempted only the monitoring service's own subnets. Every Supabase project in the region became unreachable. Responders first suspected AWS and chased symptoms elsewhere, and customers reported the outage before Supabase posted anything.",
+  "mechanism": "The monitoring service 'used a shared construct that created a BPA in block-bidirectional mode, blocking all external traffic for production VPCs within the account'. At 21:15, 'two BPA exclusions are created but only for the monitoring service's own subnets. Production VPCs (20+ active subnets) receive no exclusions and remain completely blocked.' The stack had run in pre-production for a week, but 'Our pre-production environment did not make use of the us-east-2 region in AWS.' The ModifyVpcBlockPublicAccessOptions call was a single line in CloudTrail among more prominent networking changes, and alarms on shared services in another region drew attention away from it.",
+  "numbers": [
+   "21:12 UTC the BPA resource is created and 'ALB request counts drop to effectively zero'; 21:26 internal alerting fires; 23:11 an AWS support case is opened; 00:25 the correlation is found; 00:39 the root cause is confirmed",
+   "'Customers noticed the issue and reported it before we posted anything publicly.'"
+  ],
+  "fix": "Supabase confirmed that BPA is off in every region and added AWS Organizations service control policies so account- and region-scoped settings can change only through a controlled pipeline. It is moving non-customer-facing services into separate AWS accounts, adding external connectivity probes in every production region and bringing pre-production to full regional parity with production.",
+  "modes": [
+   "firewall-lockout",
+   "security-tool-outage",
+   "hidden-shared-dependency",
+   "incident-chaos"
+  ],
+  "source": {
+   "title": "Supabase incident on February 12, 2026",
+   "publisher": "Supabase Blog (Paul Copplestone), February 13, 2026",
+   "url": "https://supabase.com/blog/supabase-incident-on-february-12-2026"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "cloudflare-2026-byoip-pending-delete",
+  "title": "An empty query parameter deletes Cloudflare's BYOIP prefixes",
+  "org": "Cloudflare",
+  "date": "2026-02-20",
+  "duration": "'6 hours and 7 minutes' by the post's count; prefixes began to be withdrawn at 17:56 UTC and the last were restored at 23:03 UTC",
+  "summary": "Cloudflare was replacing a manual task, removing customers' own IP address ranges from its Bring Your Own IP service, with an automated cleanup job. The job asked an internal API for the ranges waiting to be deleted, but because of a bug the API returned every range instead, and the job started deleting them. About 1,100 customer address ranges vanished from the Internet's routing tables before an engineer stopped it, and some customers waited hours for manual restoration.",
+  "mechanism": "The cleanup sub-task requested '/v1/prefixes?pending_delete' with no value. The API took its pending-deletion branch only when the parameter was non-empty, so the request fell through to a listing of all BYOIP prefixes, which the task treated as queued for deletion. It withdrew them and deleted their dependent objects, including service bindings. Staging data and mocks did not reproduce the case, and tests covered the customer's API journey, not a task changing user data on its own. Prefixes left without bindings could not be re-advertised from the dashboard and needed a global configuration rollout.",
+  "numbers": [
+   "'Out of the 4,306 total BYOIP prefixes, 25% of BYOIP prefixes were unintentionally withdrawn'; 1,100 prefixes were withdrawn from 17:56 to 18:46 UTC",
+   "Around 20:20 UTC, reverting advertisement changes restored 800 prefixes; about 300 whose service configurations had been removed from the edge were restored manually at 23:03 UTC",
+   "The broken sub-process was merged on 2026-02-05 and the release containing it completed at 17:46 UTC on February 20"
+  ],
+  "fix": "Cloudflare is standardizing its API schema so malformed calls can be caught, separating configured state from operational state so snapshots can be rolled out and rolled back through health-mediated deployments, and adding a circuit breaker that stops deployments when prefixes are withdrawn or deleted too fast.",
+  "modes": [
+   "null-and-defaults",
+   "automation-at-scale",
+   "bgp-withdrawal",
+   "accidental-deletion",
+   "env-mismatch"
+  ],
+  "source": {
+   "title": "Cloudflare outage on February 20, 2026",
+   "publisher": "Cloudflare Blog (David Tuber and Dzevad Trumic)",
+   "url": "https://blog.cloudflare.com/cloudflare-outage-february-20-2026/"
+  },
+  "extra": [],
+  "primary": true,
+  "note": "The post gives a total duration of 6 hours and 7 minutes, but its timeline runs from 17:56 to 23:03 UTC (5 hours and 7 minutes), and its opening puts the start at 17:48 UTC."
+ },
+ {
+  "id": "aws-2026-middle-east-drone-strikes",
+  "title": "Drone strikes take down AWS's UAE and Bahrain regions",
+  "org": "Amazon Web Services",
+  "date": "2026-03-01",
+  "duration": "Still open on the AWS Health Dashboard on November 22, 2026: the UAE region (me-central-1) has been disrupted since March 1, 2026 and the Bahrain region (me-south-1) since March 2",
+  "summary": "During the conflict in the Middle East, drones struck two AWS facilities in the UAE directly and hit close to one in Bahrain, causing fire, structural damage and water damage from firefighting. AWS's regional services are designed to survive losing one zone, but in the UAE two of the three zones went down, disrupting S3, DynamoDB, new EC2 launches and the console across the region. AWS told customers to move to other regions and restore from backups, and in September said data held only in the struck UAE zone, or anywhere in the Bahrain region, could not be restored.",
+  "mechanism": "At about 4:30 AM PST on March 1, mec1-az2 'was impacted by objects that struck the data center, creating sparks and fire', and the fire department shut off power to the facility and its generators. A second UAE zone, mec1-az3, lost power the next day. S3 'is a regional service and designed to withstand the total loss of a single Availability Zone', so it kept working after the first loss, but its error rates rose with the second. The surviving zone saw 'indirect impact due to dependencies on the affected zones', and EC2 networking APIs such as AssociateAddress failed for hours. In Bahrain, the region became unavailable after a second zone was disrupted in April.",
+  "numbers": [
+   "March 3 update: 'In the UAE, two of our facilities were directly struck, while in Bahrain, a drone strike in close proximity to one of our facilities caused physical impacts to our infrastructure'",
+   "April 30: the UAE region 'is currently unable to reliably support customer applications', and restoring normal operations 'is expected to take several months'",
+   "September 15, on Bahrain: 'The damage to our infrastructure spanned multiple Availability Zones and exceeded what our regional and multi-AZ services are designed to withstand'",
+   "September 15: AWS is 'unable to restore access to the resources and data hosted exclusively' in mec1-az2 in the UAE and in the Bahrain region"
+  ],
+  "fix": "AWS suspended billing in both regions, told customers to migrate to regions in the United States, Europe or Asia Pacific and restore from remote backups, and says it is replacing the damaged UAE infrastructure. It plans a further update on Bahrain in early 2027.",
+  "modes": [
+   "zone-or-region-outage",
+   "failover-capacity",
+   "hidden-shared-dependency",
+   "single-point-of-failure"
+  ],
+  "source": {
+   "title": "AWS Health Dashboard: Multiple services, Middle East (UAE) and Middle East (Bahrain), event log",
+   "publisher": "Amazon Web Services",
+   "url": "https://health.aws.amazon.com/health/status"
+  },
+  "extra": [
+   {
+    "title": "AWS Health Dashboard public event feed (archived November 17, 2026)",
+    "publisher": "Amazon Web Services (archived by the Internet Archive)",
+    "url": "https://web.archive.org/web/20261117070123/https://health.aws.amazon.com/public/currentevents"
+   }
+  ],
+  "primary": true,
+  "note": "AWS has published no post-event summary; this account comes from its status updates on the AWS Health Dashboard, read through the dashboard's public event feed. The first updates described 'a localized power issue'; drone strikes were named on March 3."
+ },
+ {
   "id": "github-2026-redis-no-writable-primary",
   "title": "A Redis failover leaves GitHub Actions with no writable primary",
   "org": "GitHub",
@@ -5704,6 +6293,390 @@ const INCIDENTS = [
   "extra": [],
   "primary": true,
   "note": null
+ },
+ {
+  "id": "discord-2026-session-scale-down-voice",
+  "title": "A session scale-down floods Discord's voice routing with reconnects",
+  "org": "Discord",
+  "date": "2026-03-25",
+  "duration": "'beginning at 12:13 PDT until 15:30 PDT' on March 25, 2026; the voice syncer cluster was fully healthy at 14:26 PDT",
+  "summary": "While tuning its session servers, Discord cut the number of pods in one zone, and Kubernetes stopped half of them before they could hand their users' sessions to other servers. 17% of all sessions on Discord ended at once. The reconnect wave ran a gateway zone out of memory, and the flood of calls being torn down and recreated jammed single processes in the voice routing service that also carried its service-discovery heartbeats. Users mostly could not start or join voice and video calls.",
+  "mechanism": "'As Kubernetes applied our changes, it terminated 50% of the pods due to our decreased replica count', and a safety check delayed the hand-offs past the termination grace period. The start-session rate limit 'hadn't yet been re-tuned after the migration', so gateway nodes in us-east1-b ran out of memory. In the voice syncers, every new outbound HTTPS connection passed through two single-process Erlang supervisors whose selective receive slowed as their mailboxes grew: 'this selective receive on a supervisor with a ~100k mailbox queue adds ~1ms to process spawn time'. The etcd registration used the same supervisors, so instances dropped out of service discovery, and full restarts met a 'cold-start thundering herd'.",
+  "numbers": [
+   "'Since the sessions service runs in three equally balanced zones, 17% of sessions across Discord were ungracefully stopped'",
+   "Voice syncer instances dropped 'out of etcd once the 60s time-to-live expires'; restarts at 12:43, 13:05 and 13:43 PDT each recovered only briefly",
+   "By 14:15 PDT, 15 new instances 'doubling our capacity' were online, and 'By 14:26, the final backed up instance was restarted'"
+  ],
+  "fix": "Discord added a Kubernetes admission webhook that blocks scale-downs until pods have handed off their processes, replaced the connection pool's supervisor with a PartitionSupervisor and removed the second supervisor, retuned upstream rate limits and added new ones for endpoint selection, and added monitoring of connection-pool mailboxes and service-discovery announcements.",
+  "modes": [
+   "quota-misconfiguration",
+   "unbounded-queues",
+   "thundering-herd",
+   "cascading-failure"
+  ],
+  "source": {
+   "title": "You’ve Got (Too Much) Mail: Behind the Scenes of the 3/25/26 Voice Outage",
+   "publisher": "Discord Blog (Bo Ingram and Stephen Birarda)",
+   "url": "https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "github-2026-merge-queue-reverts",
+  "title": "GitHub's merge queue silently reverts already-merged changes",
+  "org": "GitHub",
+  "date": "2026-04-23",
+  "duration": "'between 16:05 UTC and 20:43 UTC' on April 23, 2026; GitHub became aware of it at 19:38 UTC",
+  "summary": "Pull requests merged through GitHub's merge queue with squash merges could undo work that had already been merged. A new code path meant only for an unreleased feature was not fully hidden behind its feature flag, and when a merge group held more than one pull request it computed the wrong merge base, so later merges reverted earlier changes. Nothing was down, so no alarm fired: customers noticed and told GitHub, which then had to send repository owners instructions for repairing their history.",
+  "mechanism": "'This code path was intended to be gated behind a feature flag for an unreleased feature, but the gating was incomplete.' It changed the merge base computation for merge queue ref updates and produced 'an incorrect three-way merge' for squash merge groups with more than one PR. 'Existing test coverage primarily exercised single-PR merge queue groups, which did not exhibit the faulty base-reference calculation.' And 'Because the issue affected merge commit correctness rather than availability, it was not detected by existing automated monitoring and was identified through customer reports.'",
+  "numbers": [
+   "'During the impact window, 658 repositories and 2,092 pull requests were affected' (GitHub's CTO, who notes that earlier figures were 'intentionally conservative')",
+   "'It took approximately 3 hours and 33 minutes to identify the issue': deployment completed at about 16:05 UTC and GitHub became aware at 19:38 UTC after an increase in support inquiries"
+  ],
+  "fix": "GitHub reverted and force-deployed the fix, sent repository administrators step-by-step recovery instructions, and is broadening automated merge queue coverage with regression checks that validate the resulting Git contents across supported configurations.",
+  "modes": [
+   "feature-flag-misfire",
+   "silent-data-corruption",
+   "bad-deploy"
+  ],
+  "source": {
+   "title": "Incident with Pull Requests (root cause analysis, April 23, 2026)",
+   "publisher": "GitHub Status",
+   "url": "https://www.githubstatus.com/incidents/zsg1lk7w13cf"
+  },
+  "extra": [
+   {
+    "title": "An update on GitHub availability",
+    "publisher": "The GitHub Blog",
+    "url": "https://github.blog/news-insights/company-news/an-update-on-github-availability/"
+   }
+  ],
+  "primary": true,
+  "note": "A status update during the incident said the regression affected merge queues using 'either squash merges or rebases'; the final analysis says groups using the rebase method were not affected."
+ },
+ {
+  "id": "denic-2026-de-dnssec-rollover",
+  "title": "A DNSSEC key rollover breaks most .de signatures",
+  "org": "DENIC (.de registry)",
+  "date": "2026-05-05",
+  "duration": "'approximately three hours'; DENIC's timeline runs from 21:57 on May 5 to full restoration at 01:15 on May 6",
+  "summary": "DENIC, which runs Germany's .de domain, replaced one of the cryptographic keys that sign the zone, a routine step. A bug in its own software created three different keys instead of one and published only one of them, so only about a third of the zone's signatures could be validated. Resolvers that check DNSSEC then rejected answers for .de names, even for domains that don't use DNSSEC at all, and .de sites were hard to reach for about three hours.",
+  "mechanism": "DENIC's in-house rollover agent generated 'a separate key pair' for each connected HSM instead of one pair loaded into all of them. The three pairs carried 'the same identifiers, including the key tag 33834', and only one was published as the DNSKEY. Invalid signatures on NSEC3 records made validating resolvers treat delegations as bogus, which broke resolution even for unsigned domains. 'The test environment consists of a single HSM at a single location', so the multi-HSM code path never ran before launch. Three monitoring tools 'detected the errors as intended; however, the generated notifications were not processed correctly'.",
+  "numbers": [
+   "'only the RRSIGs generated by this HSM could be validated – in practice, therefore, only about a third of all signatures'",
+   "The incident ran 'from 21:57 onwards' on May 5; distribution of a correct zone began at 00:08 on May 6, and the prior state was 'fully restored by 01:15'",
+   "'Some operators of large resolvers had temporarily suspended DNSSEC validation for .de domains, thereby mitigating the impact on their users'"
+  ],
+  "fix": "DENIC improved its code review and is adding alerts, including on its validation tools, a faster switch to a valid zone backup and partial validation of the zone before deployment. It suspended further ZSK rollovers until its test environment and development process improve, and commissioned an external security and process analysis.",
+  "modes": [
+   "env-mismatch",
+   "secret-rotation-failure",
+   "dns-failure",
+   "swallowed-errors"
+  ],
+  "source": {
+   "title": "Final Report: DNS Outage of 5 May 2026",
+   "publisher": "DENIC blog (DENIC-Redaktion), June 11, 2026",
+   "url": "https://blog.denic.de/en/final-report-dns-outage-of-5-may-2026/"
+  },
+  "extra": [
+   {
+    "title": "Technical issue with .de domains resolved (timeline, May 6, 2026)",
+    "publisher": "DENIC blog",
+    "url": "https://blog.denic.de/en/technical-issue-with-de-domains-resolved/"
+   },
+   {
+    "title": "Analysis of the DNS outage on 5 May 2026",
+    "publisher": "DENIC blog",
+    "url": "https://blog.denic.de/en/analysis-of-the-dns-outage-on-5-may-2026/"
+   }
+  ],
+  "primary": true,
+  "note": "DENIC's timeline gives clock times without a time zone."
+ },
+ {
+  "id": "azure-2026-west-us-break-fix-scope",
+  "title": "An automated repair cuts an Azure West US datacenter off from the WAN",
+  "org": "Microsoft Azure",
+  "date": "2026-07-23",
+  "duration": "14:44 to 19:41 UTC on 23 July 2026",
+  "summary": "Azure repairs faulty optical network devices automatically, without a person in the loop, because taking one device off one of two redundant paths should not affect anyone. On July 23 a defect widened one such repair to every optical device carrying traffic out of a West US datacenter, and the safety check approved it anyway. Traffic entering or leaving the region failed for hours, and the system meant to roll the change back could not reach the devices, because it depended on the connectivity that had just been cut.",
+  "mechanism": "'A defect in our blast radius analysis system incorrectly expanded the scope of the repair event to include all optical devices egressing a specific datacenter.' The safety validation 'validated each device individually rather than evaluating the aggregate effect of isolating all devices at once', so routes were withdrawn from many devices simultaneously. Physical links and routing adjacencies still looked healthy, so the impact looked like a WAN routing anomaly and was first sent to the wrong team. Automated recovery kept retrying in vain 'because that system depended on the same datacenter connectivity that had been disrupted', until engineers linked the outage to the repair and rolled it back by hand.",
+  "numbers": [
+   "14:44 UTC the break-fix began and service alerts fired at 14:45; 15:26 UTC: 'Routing anomaly alert incorrectly triaged to WAN issue'",
+   "17:19 UTC engineers correlated the routing anomaly with the break-fix; a manual rollback began at 17:45 UTC and completed at 18:26 UTC",
+   "'Impact was limited to network traffic entering or exiting the region, traffic that remained entirely within the region was not affected'"
+  ],
+  "fix": "Microsoft fixed the blast radius defect, added input validation and safety checks that block any break-fix touching all diverse paths of a datacenter, and scanned existing requests for the same condition. Break-fix work will be recorded in the Azure change ledger, and automated recovery will escalate to engineers sooner instead of retrying against broken connectivity.",
+  "modes": [
+   "automation-at-scale",
+   "circular-dependency",
+   "zone-or-region-outage",
+   "shallow-health-checks"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Network connectivity – Issues accessing resources in West US (Tracking ID ZJV6-SGG)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=ZJV6-SGG"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "github-2026-sidecar-haproxy-retry-storm",
+  "title": "A sidecar that didn't scale starts a nearly eight-hour GitHub outage",
+  "org": "GitHub",
+  "date": "2026-08-17",
+  "duration": "'13:28–21:15 UTC (7h 47m)'; most services recovered by 16:36 UTC, Actions by about 18:03 UTC and the Copilot Token Service by 21:02 UTC",
+  "summary": "When traffic to GitHub reached a new peak, one component in its Central US data center failed to scale with it. An Istio sidecar hit its concurrency limit because its autoscaling policy watched the wrong thing, the pressure spread to the load balancers, and sign-in, pull requests, Actions and Copilot failed around the world. Retries made it worse, and a retry bug in VS Code multiplied traffic to Copilot's token service about tenfold, which delayed the last part of the recovery.",
+  "mechanism": "'Originally this was caused by an Istio sidecar pod reaching its concurrency limits and failing to auto scale correctly because of a misconfigured policy that watched host service but not sidecar limits. One failure cascaded to more and eventually four HAProxy nodes exhausted their flow limits, degrading the gateway auth path and causing widespread authentication latency and failures.' Optimistic retry logic overloaded internal load balancers, and some failing traffic was moved to Northern Virginia. Pausing HAProxy on the four nodes brought broad recovery, but Copilot clients kept retrying failed token operations, and GitHub had to block those requests with a 403 and ramp traffic back site by site.",
+  "numbers": [
+   "'At peak, web/API error rates were approximately 20%, while archive and raw-content downloads reached approximately 50%'",
+   "'Copilot Token Service traffic increased from a normal 7–9K RPS to 70–100K RPS'",
+   "Of this and an August 6 incident, GitHub's CTO wrote: 'Neither outage was caused by a code or configuration change. Both incidents were capacity failures at their core.' Monthly commits had grown 'from 1.4 billion to 2.9 billion' since April"
+  ],
+  "fix": "GitHub corrected autoscaling policies to account for sidecar concurrency, audited Istio limits, is fixing the VS Code retry behaviour and improving load-balancer capacity monitoring, and committed to 'consistent retry limits, retry budgets, and variable timeouts across service-to-service interactions'.",
+  "modes": [
+   "sidecar-failure",
+   "cascading-failure",
+   "retry-storm",
+   "abusive-client"
+  ],
+  "source": {
+   "title": "Incident with GitHub.com (root cause analysis, August 17, 2026)",
+   "publisher": "GitHub Status",
+   "url": "https://www.githubstatus.com/incidents/zkxwbgr0cnmx"
+  },
+  "extra": [
+   {
+    "title": "The August 17 outage, and the work ahead (Vlad Fedorov, August 20, 2026)",
+    "publisher": "The GitHub Blog",
+    "url": "https://github.blog/news-insights/company-news/the-august-17-outage-and-the-work-ahead/"
+   }
+  ],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "gcp-2026-us-central1-fiber-unplugged",
+  "title": "A maintenance work order unplugs every fiber path in a Google Cloud datacenter",
+  "org": "Google Cloud",
+  "date": "2026-09-01",
+  "duration": "'4 hours and 11 minutes', 07:41 to 11:52 US/Pacific",
+  "summary": "A technician upgrading routers in a Google data center in Iowa was meant to work on one router at a time over several days, moving traffic away and checking the network between steps. A mistake in the manually orchestrated process handed over the full list of replacements at once, with no instruction to go router by router. Within 13 minutes every fiber path had been unplugged and fitted with transceivers that could not talk to the rest of the network, cutting part of two us-central1 zones off completely.",
+  "mechanism": "The redundant routers sat in separate rooms of the same building so that one could fail without interrupting service, but the procedural error sent the technician to all of them, and 'The maintenance workflow also did not include the expected human and software verification steps for detecting unintended disruption.' The new higher-density transceivers were incompatible with those still in the fabric, so every replaced link stayed dark, and 'a standing procedure to halt if light is detected on any fiber-optic cable after unplug was not followed.' After recovery, Cloud Run and App Engine demand for new backends caused a 'thundering herd' of instance starts that overwhelmed internal file-serving tiers.",
+  "numbers": [
+   "'Traffic flow drop rates for resources hosted in the affected area reached 100% during the peak of the incident'",
+   "Traffic diversions at 07:45 and 08:00 US/Pacific; 'By 08:50 US/Pacific, the majority of physical connections were restored'; full recovery was confirmed at 11:52",
+   "Automating the shift of regional traffic away from faulty zones is meant to cut that step 'from approximately 19 minutes in this instance to around 5 minutes'"
+  ],
+  "fix": "Google is reinforcing training on safe maintenance, including checking for light on every unplugged fiber, finishing the move of zonal network upgrade workflows to automatically sequenced orchestration, deploying work-stop alerts when live fibers are disconnected, and automating the shift of regional traffic away from faulty zones.",
+  "modes": [
+   "stale-runbook",
+   "fat-finger",
+   "zone-or-region-outage",
+   "thundering-herd"
+  ],
+  "source": {
+   "title": "Multiple products in us-central1-b are experiencing network service degradation (Incident Report, September 10, 2026, with addendum)",
+   "publisher": "Google Cloud Service Health",
+   "url": "https://status.cloud.google.com/incidents/J5ia5t9p3g9Q5Wi7r8Ev"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "azure-openai-2026-sweden-central-restart-loop",
+  "title": "Database-dependent health checks put Azure OpenAI into a restart loop",
+  "org": "Microsoft (Azure OpenAI Service)",
+  "date": "2026-09-29",
+  "duration": "10:03 to 15:58 UTC on 29 September 2026",
+  "summary": "A routine deployment of an internal service in Azure's Sweden Central region cleared that service's caches at the busiest time of day. Lookups that should have hit the cache went to a backend service instead, which soon received about 20 times its normal traffic and ran out of network connections. Its health checks required a working database connection, so instances that could not connect were restarted automatically, leaving fewer to carry the load. Azure OpenAI and other AI services in the region failed intermittently until the health check was changed.",
+  "mechanism": "The deployment 'coincided with peak traffic hours', and 'Two other defects in how that service read from its caches amplified this effect, causing most lookups to bypass the cache'. The backend's own caching layer saturated, latency rose, connections stayed open longer and client retries added load, until 'the network connection capacity on the infrastructure node instances was exhausted'. Health checks 'depended on successfully connecting to the database layer', so instances failed them and were restarted 'by design', and the restart loop kept the service down. Scaling out and adding compute did not help, and the existing metrics did not show the connection exhaustion.",
+  "numbers": [
+   "'By approximately 10:00 UTC, traffic to the backend service had increased to approximately 20 times its normal level'",
+   "09:38 UTC the deployment began and cleared caches; 10:17 UTC monitoring alerted; 13:55 UTC the database layer was confirmed healthy",
+   "15:40 UTC: 'We reconfigured the automated health check to no longer depend on remote connectivity, which stopped the restart loop'; impact was mitigated at 15:58 UTC"
+  ],
+  "fix": "Microsoft changed the backend's health check so it no longer depends on its database, added monitoring of the caching layer's load and latency, and updated its guidance for connection exhaustion. It is adding throttling and rate limits for the backend, more cache capacity across regions and better diagnostics, and plans to partition the caching layer.",
+  "modes": [
+   "deep-health-check-cascade",
+   "cache-stampede",
+   "load-bearing-cache",
+   "retry-storm"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Azure OpenAI Service, Foundry Agent Service, Foundry Models, and Azure AI services – Intermittent request failures and latency in Sweden Central (Tracking ID 7QL5-Z50)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=7QL5-Z50"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "azure-2026-gateway-update-resume",
+  "title": "Resumed gateway updates swamp Azure's networking control plane",
+  "org": "Microsoft Azure",
+  "date": "2026-09-30",
+  "duration": "Between 20:30 UTC on 30 September and 02:15 UTC on 1 October 2026, with impact times varying by region",
+  "summary": "Azure had temporarily paused operating system updates for a group of its networking gateways. When the pause expired, a large number of updates restarted within a short period, and the restarting gateways all asked a shared regional control plane for their configuration. A recent change had already made each of those requests slower, so the control plane was overwhelmed region after region. Management operations for ExpressRoute, VPN Gateway, Application Gateway, Azure Firewall and other networking services failed, and some ExpressRoute gateways lost connectivity.",
+  "mechanism": "When the temporary deployment restriction expired, 'a large number of gateway updates resumed within a short period, generating a surge in gateway restarts and configuration-retrieval requests'. 'At the same time, a previously deployed change had increased the processing time' of configuration operations in the shared regional control plane, and its throttling and load protection 'did not sufficiently protect critical processing'. Restarting ExpressRoute gateway instances were 'marked healthy before their configuration and routing state had been fully restored', so updates moved on to the redundant instance and some gateways were left with neither instance able to retrieve its routing configuration.",
+  "numbers": [
+   "Monitoring detected ExpressRoute degradation at 20:43 UTC and broader control plane degradation at 20:58 UTC; further gateway updates were paused at 21:45 UTC",
+   "'After approximately 30 minutes of unsuccessful configuration-retrieval attempts, the affected gateways automatically applied their locally stored last known good (LKG) configurations and restored connectivity'",
+   "The performance change was identified at 23:55 UTC; its rollback began in one region at 01:15 UTC on 1 October and impact ended at 02:15 UTC",
+   "The report lists 33 affected regions, from Australia Central 2 to West US 3"
+  ],
+  "fix": "Microsoft rolled back the performance change and is making paused OS updates resume through staged rollout instead of all at once. It is strengthening ExpressRoute health checks so redundant instances update only after the first has fully restored its state, fixing the platform issues that stopped the control plane scaling out, and improving throttling and load shedding.",
+  "modes": [
+   "synchronized-clients",
+   "change-collision",
+   "no-load-shedding",
+   "shallow-health-checks"
+  ],
+  "source": {
+   "title": "Post Incident Review (PIR) – Network Connectivity – Gateway service degradation in multiple regions (Tracking ID 7Q30-010)",
+   "publisher": "Microsoft Azure status history",
+   "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=7Q30-010"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "github-2026-stale-routing-records",
+  "title": "A new machine with stale records sends GitHub's writes to retired databases",
+  "org": "GitHub",
+  "date": "2026-10-07",
+  "duration": "Two outages totaling 'about 19 minutes': 15:06 to 15:16 UTC and 16:52 to 17:01 UTC on October 7, 2026",
+  "summary": "GitHub has an internal service that tells the rest of the system which database servers should receive writes. During routine replacement of the machines that run it, a new one came up with an out-of-date copy of its records that still listed database servers GitHub had retired. It took charge and pointed writes at servers that no longer existed, so saving anything failed across Git, pull requests, Actions and sign-in. Engineers paused maintenance, but an automated task ignored the pause and put the same machine back in charge.",
+  "mechanism": "'one of the new machines started with an outdated copy of its records, which still listed database servers we had already retired. When this node came online, it incorrectly modified routing configuration with the outdated records, routing write requests to non-existent database servers.' Each outage ended when an established machine with correct configuration became leader of the quorum. Then, 'At 16:52 UTC, an automated maintenance task that did not honor the pause put it back in charge, and the outage happened again'; ignoring the pause was 'a new regression due to an update of our puppet infrastructure'.",
+  "numbers": [
+   "First outage: '5.6% of all web and API requests failed, peaking at 8.9%, and more than 12,000 organizations saw failed requests'",
+   "'Up to 26% of Git authentication requests failed, and 17% of Actions workflow runs failed with infrastructure errors'",
+   "'No databases experienced data loss, and operations retried after recovery succeeded'"
+  ],
+  "fix": "GitHub now clears retired database servers from the service's records before adding a machine, keeps new machines from being elected leader until their records are checked, and is changing its systems to reject configuration that points to non-existent servers and keep the last known-good settings. It is also adding a faster way to pull a misbehaving machine and alerts that spot such changes within seconds.",
+  "modes": [
+   "stale-service-discovery",
+   "corrupted-state-propagation",
+   "automation-at-scale"
+  ],
+  "source": {
+   "title": "Incident with Git Operations, Pull Requests and Actions (root cause analysis, October 7, 2026)",
+   "publisher": "GitHub Status",
+   "url": "https://www.githubstatus.com/incidents/djlmxz2zd0j7"
+  },
+  "extra": [
+   {
+    "title": "GitHub availability report: October 2026",
+    "publisher": "The GitHub Blog",
+    "url": "https://github.blog/news-insights/company-news/github-availability-report-october-2026/"
+   }
+  ],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "gcp-2026-gcs-us-central1-load-imbalance",
+  "title": "A routing optimization piles Google Cloud Storage writes onto a few nodes",
+  "org": "Google Cloud",
+  "date": "2026-10-08",
+  "duration": "'Total Duration: 18 hours, 11 minutes': 04:00 to 16:30 US/Pacific on October 8 in us-central1, then a recurrence from 04:05 to 09:46 on October 9 in us-central1-b",
+  "summary": "A configuration update meant to ease local capacity shortages in Google Cloud Storage's us-central1 region skipped the logic that sends writes only to storage nodes with room to spare. A few nodes with little free capacity received most of the incoming writes, ran out of resources and timed out, so uploads failed or crawled for twelve and a half hours. Google tried to add emergency capacity but hit the region's capacity limits, and the next morning an incomplete rollback brought the problem back for another 5 hours and 41 minutes.",
+  "mechanism": "The traffic sorting optimization in the load balancing layer caused resource exhaustion 'by inadvertently bypassing the standard capacity-aware routing logic, resulting in a severe load imbalance': 'a small fraction of storage backend nodes' received 'an overwhelming proportion of incoming write traffic despite having low available serving capacity'. A separate problem in the underlying metadata database added errors during part of the incident. Engineers drained the worst nodes, disabled the optimization and rolled back the database update. The October 9 recurrence 'was caused by an incomplete rollback of an upload planner feature', and it ended only when the load balancing change was fully reverted.",
+  "numbers": [
+   "October 8: 'Duration: 12 hours, 30 minutes'; October 9 recurrence: 'Duration: 5 hours, 41 minutes'",
+   "Engineers 'initially attempted to dynamically allocate additional emergency capacity to the affected region, but this was blocked by systemic regional capacity limits'",
+   "Customers 'primarily observed HTTP 503 UNAVAILABLE errors on WriteObject operations and client-side timeouts'"
+  ],
+  "fix": "Google will validate load balancing changes in smaller regions before rolling them out to large, busy ones, enforce capacity constraints so traffic distribution cannot bypass its safeguards, and speed up data movement within highly utilized storage cells.",
+  "modes": [
+   "uneven-load-balancing",
+   "bad-config-push",
+   "no-headroom"
+  ],
+  "source": {
+   "title": "Google Cloud Storage (GCS) customers experienced elevated latencies and error rates when performing upload or write operations (Incident Report, October 14, 2026)",
+   "publisher": "Google Cloud Service Health",
+   "url": "https://status.cloud.google.com/incidents/mSFVt6PiP557bjRyYsut"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "gcp-2026-europe-west2-generator-plc",
+  "title": "Google Cloud's London zone loses power when the generators never start",
+  "org": "Google Cloud",
+  "date": "2026-10-20",
+  "duration": "'6 hours, 08 minutes', from 23:00 US/Pacific on October 19 (07:00 BST on October 20) to 05:08 US/Pacific (13:08 BST)",
+  "summary": "A Google data center in the UK hosting one zone of the London cloud region was running on a single utility feed while the other was being repaired. When an underground cable fault outside the site cut that feed, the backup generators never started, the batteries ran out within minutes, and the zone lost power. Workloads failing over to the other London zones overloaded them, and storage that had shut down uncleanly took hours to recover before service could return.",
+  "mechanism": "The dual-redundant generator controller (PLC) checked for voltage on the line side of each utility feeder before starting the generators, and did not check breaker positions. Feed B's breaker had been opened for repairs after a generator load test on October 14, but the line upstream was still live, so both master PLCs, 'running identical control logic', read a healthy source through shared upstream sensors and never issued a start command. The same reading blocked a remote load transfer, and staff moved the site to its standby utility connection. Meanwhile the 'sudden influx' of failed-over work saturated capacity in the other zones, causing 500 and 503 errors across the region.",
+  "numbers": [
+   "'Uninterruptible Power Supply (UPS) battery systems provide approximately five minutes of autonomous runtime'",
+   "22:53 US/Pacific feed A lost; 23:00 impact began as batteries were used up; 23:54 standby utility power restored; 00:20 power re-established to the data halls",
+   "Storage devices recovering from unclean shutdowns held back the restart: 'Because of the large volume of storage devices involved, this process required a substantial period to finish prior to restoring service to customers'",
+   "By 05:08 US/Pacific, 'GCE virtual machines were 99.5% operational and healthy'"
+  ],
+  "fix": "Google and the facility vendor reconfigured the PLC to check both undervoltage and breaker position, ran full generator load-transfer tests, and are reviewing PLC configurations at sites with similar topologies. Emergency procedures now cover manual generator restarts and transfers within the battery runtime, practiced twice per shift, and planned maintenance at similar sites was frozen pending stricter approvals.",
+  "modes": [
+   "zone-or-region-outage",
+   "untested-failover",
+   "hidden-shared-dependency",
+   "failover-capacity"
+  ],
+  "source": {
+   "title": "Multiple services were experiencing issues in the europe-west2 region (Incident Report, revised November 4, 2026)",
+   "publisher": "Google Cloud Service Health",
+   "url": "https://status.cloud.google.com/incidents/Xs2XTHzAVC9YnafnPyzj"
+  },
+  "extra": [],
+  "primary": true,
+  "note": null
+ },
+ {
+  "id": "microsoft-365-2026-gateway-defect",
+  "title": "A months-old gateway defect takes Exchange Online down for a day",
+  "org": "Microsoft (Microsoft 365)",
+  "date": "2026-11-12",
+  "duration": "Customer impact from 4:20 PM UTC on November 12 to 4:10 PM UTC on November 13, 2026; the incident was declared resolved at 4:15 AM UTC on November 14 after extended monitoring",
+  "summary": "For almost a day, most Microsoft 365 users could not open their mailboxes, mail was badly delayed, and parts of Teams, Copilot and other services that use Exchange Online failed with it. A defect in an update to the network gateway servers had been running harmlessly since July. On November 12 three ordinary conditions came together and set it off: servers out for maintenance, Teams traffic moved onto the gateways Exchange uses, and the North American daily peak. Servers that came back were knocked over again by the traffic waiting for them.",
+  "mechanism": "An update enabled on the gateway servers caused 'lock contention inside an internal Windows process' that exhausted CPU and memory under certain loads. It struck the newer hardware with more cores; load tests had used older machines with fewer. With nearly 14% of capacity out for deployment work and Teams failed over onto the shared gateways, the US peak set it off. Traffic management moved load from failing capacity units onto healthy ones, which failed in turn, then sent it to other regions running the same defect. The change was months old, so the usual rollback and feature-flag safeguards could not quickly revert it: each server was taken out, restarted, patched, restarted again and returned.",
+  "numbers": [
+   "'At the lowest point, more than 80% of servers were unresponsive' (in the report's account of the North American cascade)",
+   "'Nearly 14% of server capacity for the networking gateway was out of service as part of routine operations'",
+   "'In less than two hours, this previously unknown defect was triggered across a significant portion of the North American server fleet'; within about two hours of those broad failures, 'servers in every region were affected globally'",
+   "'For more than three months, the change was deployed worldwide without impact'",
+   "The email retry window was extended 'from 24 to 48 hours' before non-delivery reports; 'First customer notification came about 20 minutes after broad impact'"
+  ],
+  "fix": "Microsoft reverted the connection-handling change, updated the Windows image for all gateway servers, and added capacity and temporary guardrails against automatic traffic redistribution. It plans to partition the gateway into pools per workload, keep Teams failover regional, ramp traffic gradually with admission control when servers rejoin, and load-test on its newest, highest-core hardware.",
+  "modes": [
+   "env-mismatch",
+   "cascading-failure",
+   "backlog-replay-surge",
+   "automation-at-scale",
+   "no-headroom"
+  ],
+  "source": {
+   "title": "Post Incident Report for Microsoft 365, EX1550543/MO1550821 (final report, November 20, 2026; copy posted by 365fanatic)",
+   "publisher": "Microsoft (copy hosted by 365fanatic.com)",
+   "url": "https://www.365fanatic.com/wp-content/uploads/2026/11/postincidentreport-mo1550821.pdf"
+  },
+  "extra": [
+   {
+    "title": "Preliminary Post Incident Report for Microsoft 365, November 15, 2026 (copy posted by 365fanatic, archived)",
+    "publisher": "Microsoft (archived by the Internet Archive)",
+    "url": "https://web.archive.org/web/20261117051014/https://www.365fanatic.com/wp-content/uploads/2026/11/postincidentreport.pdf"
+   }
+  ],
+  "primary": true,
+  "note": "Microsoft publishes post-incident reports only in the Microsoft 365 admin center, behind an organisation sign-in, so the page links copies an admin posted publicly. The preliminary report blamed the lost capacity on 'an unrelated issue from the previous day'; the final report says it was out of service as part of routine deployment."
  }
 ];
 
