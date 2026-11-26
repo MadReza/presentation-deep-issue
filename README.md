@@ -4,6 +4,11 @@ Research page for a talk about all the ways a service can go down. It lists fail
 
 The second pass added four deep dives on the architectures and technologies behind most outage reviews: microservices, monoliths, Redis and databases.
 
+## The talk pages
+
+• **how-it-breaks.html**: the interactive presentation, eleven animated scenes.
+• **real-outages.html**: the companion page of real incidents.
+
 ## Opening it
 
 Open `index.html` in any modern browser. Double-clicking the file works; you don't need a server or a build step. The page loads the Barlow fonts from Google Fonts when it's online. Offline, it falls back to system fonts and everything else still works.
