@@ -1,0 +1,1607 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>How It Breaks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: a presenter's console. A 16:9 stage carries the animation; a narrow side rail carries the fixes the room proposes and the live numbers. */
+:root{
+  --bg:#EEF2F5; --panel:#FFFFFF; --ink:#13212B; --muted:#56677A; --line:#C3CED7; --node:#FFFFFF;
+  --req:#2F6BDB; --ok:#1E8A5A; --bad:#D23A2A; --warn:#B26A00; --cut:#9AA7B2; --evt:#7A4FD6;
+  --display:"Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",ui-sans-serif,system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D151B; --panel:#131E26; --ink:#E6EDF2; --muted:#8C9DAA; --line:#2A3A46; --node:#16232D;
+  --req:#6E9EFF; --ok:#3FC488; --bad:#FF6A55; --warn:#F2A93B; --cut:#5E6E7A; --evt:#B394FF; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0D151B; --panel:#131E26; --ink:#E6EDF2; --muted:#8C9DAA; --line:#2A3A46; --node:#16232D;
+  --req:#6E9EFF; --ok:#3FC488; --bad:#FF6A55; --warn:#F2A93B; --cut:#5E6E7A; --evt:#B394FF; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:12px}
+.brand{font:800 22px/1 var(--display);letter-spacing:-.01em}
+.brand span{font:500 12px var(--mono);color:var(--muted);margin-left:8px;letter-spacing:.04em;text-transform:uppercase}
+nav{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+button{font:700 14px var(--body);color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--req);outline-offset:2px}
+nav button b{font:500 12px var(--mono);color:var(--muted);margin-right:6px}
+nav button[aria-current="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+nav button[aria-current="true"] b{color:var(--bg)}
+.ctl{display:flex;gap:6px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start;background:var(--bg)}
+main:fullscreen{padding:16px;align-items:center}
+.stagewrap{position:relative;min-width:0;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;overflow:hidden}
+#stage{display:block;width:100%;height:auto;aspect-ratio:16/9}
+#pill{position:absolute;top:12px;left:12px;font:700 clamp(12px,.95cqw,17px) var(--body);padding:6px 12px;border-radius:999px;background:var(--bg);border:1.5px solid var(--line)}
+#pill.ok{color:var(--ok);border-color:var(--ok)} #pill.bad{color:var(--bad);border-color:var(--bad)} #pill.warn{color:var(--warn);border-color:var(--warn)}
+.side{min-width:0;display:flex;flex-direction:column;gap:14px}
+.seg{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
+h1{font:800 34px/1.05 var(--display);margin:0;text-wrap:balance;letter-spacing:-.015em}
+#say{margin:0;color:var(--ink)}
+h2{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.btns{display:flex;flex-direction:column;gap:6px}
+.btns button{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:10px 12px;font-size:16px}
+.btns button kbd{font:500 12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.btns button[aria-pressed="true"]{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+.btns button[aria-pressed="true"]::after{content:"on";font:500 12px var(--mono);color:var(--ok);margin-left:auto;margin-right:10px;order:1}
+.btns button kbd{order:2}
+dl{margin:0;display:grid;gap:8px}
+dl div{display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:6px}
+dt{font-size:13px;color:var(--muted)}
+dd{margin:0;font:500 22px var(--mono);font-variant-numeric:tabular-nums}
+dd.ok{color:var(--ok)} dd.bad{color:var(--bad)} dd.warn{color:var(--warn)}
+.keys{font:500 12px var(--mono);color:var(--muted);margin:0}
+.note-line{font-size:13px;color:var(--muted);margin:0}
+.sld{display:flex;flex-direction:column;gap:10px}
+.sld label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:15px}
+.sld output{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
+.sld input{grid-column:1/-1;width:100%;accent-color:var(--req)}
+#groups{display:flex;flex-direction:column;gap:10px}
+.btns.compact{gap:3px}.btns.compact button{padding:5px 10px;font-size:14px}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}h1{font-size:28px}}
+/* Two screens: the audience window shows only the show; the presenter window holds the controls and the cheat sheet. */
+body.audience nav,body.audience #realbtn,body.audience #play,body.audience #restart,body.audience #pv,
+body.audience #sldwrap,body.audience #togwrap,body.audience #actwrap,body.audience #groups,body.audience .keys{display:none!important}
+#chips{display:flex;flex-wrap:wrap;gap:6px}#chips:empty{display:none}
+#chips span{font:700 14px var(--body);padding:4px 10px;border-radius:999px;border:1.5px solid var(--ok);color:var(--ok)}
+#chips span.dial{border-color:var(--line);color:var(--ink)}
+#notes{min-width:0;display:flex;flex-direction:column;gap:14px;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:18px 20px}
+body.presenter .stagewrap,#notes[hidden]{display:none}
+.linkst{margin:0;font:500 13px var(--mono);color:var(--muted)}.linkst.ok{color:var(--ok)}.linkst.bad{color:var(--bad)}
+#mirror{align-self:flex-start;font:700 17px var(--body);padding:6px 14px;border-radius:999px;background:var(--bg);border:1.5px solid var(--line)}
+#mirror:empty{display:none}#mirror.ok{color:var(--ok);border-color:var(--ok)}#mirror.bad{color:var(--bad);border-color:var(--bad)}#mirror.warn{color:var(--warn);border-color:var(--warn)}
+#hints{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+#hints li{display:grid;grid-template-columns:28px 1fr;gap:2px 10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px}
+#hints li.on{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+#hints .m{font:800 22px/1 var(--display);grid-row:span 2}#hints .m.ok{color:var(--ok)}#hints .m.bad{color:var(--bad)}#hints .m.warn{color:var(--warn)}
+#hints b{font-size:17px}#hints kbd{font:500 12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin-left:8px}
+#hints p{margin:0;color:var(--muted)}
+#dial{margin:0;color:var(--ink)}#dial:empty{display:none}
+/* Real outages: an overlay on the stage, so the audience sees it on the projector. */
+.stagewrap{container-type:inline-size}
+#real{position:absolute;inset:0;background:var(--bg);padding:3.2cqw 3.4cqw;display:flex;flex-direction:column;gap:1.6cqw;overflow:auto}
+#real[hidden]{display:none}
+#real .rk{font:500 1.05cqw var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0}
+#real h2.rh{font:800 3.2cqw/1.05 var(--display);color:var(--ink);letter-spacing:-.015em;text-transform:none;margin:0}
+#real .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:1.6cqw;flex:1;min-height:0}
+#real article{display:flex;flex-direction:column;gap:.8cqw;background:var(--panel);border:1.5px solid var(--line);border-top:.45cqw solid var(--bad);border-radius:12px;padding:1.6cqw;opacity:0;animation:cardin .5s ease-out forwards}
+#real article:nth-child(2){animation-delay:.25s}#real article:nth-child(3){animation-delay:.5s}
+@keyframes cardin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+#real .org{font:800 2cqw/1.1 var(--display);color:var(--ink)}
+#real .when{font:500 1.05cqw var(--mono);color:var(--muted)}
+#real .ttl{font:700 1.35cqw/1.3 var(--body);color:var(--ink);margin:0}
+#real .txt{font:400 1.2cqw/1.45 var(--body);color:var(--ink);margin:0;flex:1}
+#real a{font:500 .95cqw/1.35 var(--mono);color:var(--req);word-break:break-all;text-decoration:none}
+#real a:hover{text-decoration:underline}
+@media (prefers-reduced-motion:reduce){#real article{animation:none;opacity:1}}
+#realbtn[aria-pressed="true"]{background:var(--ink);color:var(--bg)}#realbtn:disabled{opacity:.4;cursor:not-allowed}
+/* stage */
+.edge{stroke:var(--line);stroke-width:3}
+.edge.dashed{stroke-dasharray:10 8}
+.shape{fill:var(--node);stroke:var(--ink);stroke-width:2.5}
+.k-cache .shape{stroke:var(--req);stroke-dasharray:8 6}
+.k-dot .shape{fill:var(--line);stroke:none}
+.hot .shape{stroke:var(--bad);stroke-width:5}
+.crash .shape{animation:crash .9s ease-out}
+@keyframes crash{0%,40%{fill:var(--bad)}100%{fill:var(--node)}}
+.crash .nsub{animation:crashsub .9s ease-out}
+@keyframes crashsub{0%,40%{fill:#fff}100%{fill:var(--muted)}}
+.nlabel{font:700 30px var(--body);fill:var(--ink);text-anchor:middle}
+.nsub{font:400 21px var(--body);fill:var(--muted);text-anchor:middle}
+.mtrack{fill:var(--line)} .mfill{fill:var(--ok)} .mfill.warn{fill:var(--warn)} .mfill.bad{fill:var(--bad)}
+.mtick{stroke:var(--ink);stroke-width:2}
+.mtext{font:500 19px var(--mono);fill:var(--muted);text-anchor:end}
+.p{stroke:var(--node);stroke-width:1.5}
+.p.req{fill:var(--req)} .p.ok{fill:var(--ok)} .p.bad{fill:var(--bad)} .p.retry{fill:var(--warn)} .p.evt{fill:var(--evt)} .p.cut{fill:var(--cut)}
+.pop{font:700 24px var(--body);text-anchor:middle;fill:var(--ink);animation:rise 1.8s ease-out forwards}
+.pop.ok{fill:var(--ok)} .pop.bad{fill:var(--bad)} .pop.warn{fill:var(--warn)}
+.pop.flat{animation-name:flat}
+@keyframes flat{0%{opacity:0}12%{opacity:1}75%{opacity:1}100%{opacity:0}}
+@keyframes rise{0%{opacity:0;transform:translateY(10px)}12%{opacity:1;transform:translateY(0)}75%{opacity:1}100%{opacity:0;transform:translateY(-26px)}}
+.note{font:400 21px var(--body);fill:var(--muted)}
+.note.l{text-anchor:start} .note.m{text-anchor:middle}
+.big{font:800 26px var(--display);fill:var(--ink)}
+.slotname{font:500 19px var(--mono);fill:var(--ink)}
+.slotbar{fill:var(--line)} .slotfill{fill:var(--ok)} .slotfill.exp{fill:var(--bad)}
+.row{font:500 20px var(--mono);fill:var(--ink)} .row.dup{fill:var(--bad)}
+.grid{stroke:var(--line);stroke-width:1.5}
+.cap{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:12 8}
+.axis{font:500 18px var(--mono);fill:var(--muted);text-anchor:end}
+.line-off{fill:none;stroke:var(--bad);stroke-width:5;stroke-linejoin:round}
+.line-good{fill:none;stroke:var(--ok);stroke-width:5;stroke-linejoin:round}
+.spike{fill:var(--warn);opacity:.16}
+.route{fill:none;stroke:var(--evt);stroke-width:7;stroke-linejoin:round;stroke-linecap:round;animation:route 1.4s ease-out forwards}.route.skip{stroke-dasharray:2 12}
+@keyframes route{0%{opacity:.8}100%{opacity:0}}
+.card{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.cardh{font:500 17px var(--mono);fill:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.code{font:500 20px var(--mono);fill:var(--ink);white-space:pre}.code.bad{fill:var(--bad)}.code.ok{fill:var(--ok)}
+.logq{font:500 18px var(--mono);fill:var(--muted);white-space:pre}.logq.bad{fill:var(--bad)}.logq.good{fill:var(--ok)}
+.watch{font:700 44px var(--mono);fill:var(--ink)} .watch.bad{fill:var(--bad)} .watch.ok{fill:var(--ok)}
+.panelbox{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.ptitle{font:800 24px var(--display);fill:var(--ink)}
+.pmetric{font:400 19px var(--body);fill:var(--ink)} .pmono{font:500 15px var(--mono);fill:var(--ink)}
+.pval{font:500 22px var(--mono);fill:var(--ink)} .pval.ok{fill:var(--ok)} .pval.bad{fill:var(--bad)}
+.pverdict{font:700 24px var(--body);fill:var(--ink)}
+.tb-app{fill:var(--cut)} .tb-net{fill:var(--warn)} .tb-db{fill:var(--ok)}
+.cmark{font:700 22px var(--body);fill:var(--muted)} .cmark.ok{fill:var(--ok)} .cmark.bad{fill:var(--bad)} .cmark.warn{fill:var(--warn)}
+.ctext{font:700 19px var(--body);fill:var(--ink)} .csub{font:400 16px var(--body);fill:var(--muted)}
+@media (prefers-reduced-motion:reduce){.pop{animation-duration:.01s;opacity:1}.crash .shape{animation:none}}
+
+/* Audience screen: give the stage more width and keep evidence text readable on a projector. */
+body.audience main{grid-template-columns:minmax(0,1fr) clamp(240px,17vw,320px)}
+body.audience h1{font-size:clamp(22px,1.5vw,30px)}body.audience #say{font-size:clamp(15px,1.05vw,21px);line-height:1.35}body.audience dd{font-size:clamp(18px,1.15vw,22px)}body.audience dt{font-size:clamp(13px,.8vw,15px)}body.audience .note-line{font-size:clamp(12px,.75vw,14px)}
+body.presenter .side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.pmono{font-size:19px}.csub{font-size:17px}.axis{font-size:20px}.pmetric{font-size:21px}
+#real .txt{font-size:1.35cqw}#real a{font-size:1.05cqw}
+</style>
+
+<header class="bar">
+  <div class="brand">How It Breaks<span>/dev/mtl 2026</span></div>
+  <nav id="tabs" aria-label="Scenes"></nav>
+  <div class="ctl">
+    <button id="play" type="button">Pause</button>
+    <button id="restart" type="button">Restart</button>
+    <button id="fs" type="button">Full screen</button>
+    <button id="realbtn" type="button" aria-pressed="false">Real outages <kbd>X</kbd></button>
+    <button id="pv" type="button">Presenter view</button>
+  </div>
+</header>
+<main id="show">
+  <section id="notes" hidden>
+    <p class="linkst" id="link"></p>
+    <div id="mirror"></div>
+    <div><h2>Why each fix works or doesn't</h2><ol id="hints"></ol></div>
+    <p id="dial"></p>
+  </section>
+  <section class="stagewrap">
+    <svg id="stage" viewBox="0 0 1600 900" role="img" aria-label="Animated diagram"></svg>
+    <div id="pill"></div>
+    <div id="real" hidden></div>
+  </section>
+  <aside class="side">
+    <div><p class="seg" id="seg"></p><h1 id="title"></h1></div>
+    <div id="chips"></div>
+    <p id="say"></p>
+    <div id="sldwrap"><h2>Dial it in</h2><div class="sld" id="sliders"></div></div>
+    <div id="togwrap"><h2>The room's fix</h2><div class="btns" id="toggles"></div></div>
+    <div id="actwrap"><h2>Make it happen</h2><div class="btns" id="actions"></div></div>
+    <div id="groups"></div>
+    <dl id="stats"></dl>
+    <p class="note-line" id="foot"></p>
+    <p class="keys">← → scene · ↓ ↑ story · 1–7 jump · X real outages · Space pause · R restart · F full screen</p>
+  </aside>
+</main>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const $=s=>document.querySelector(s);
+const mk=(tag,attrs,parent)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e};
+const rand=(a,b)=>a+Math.random()*(b-a);
+const svg=$('#stage');
+const layers={};['edges','parts','nodes','fx'].forEach(n=>layers[n]=mk('g',{},svg));
+
+let clock=0,playing=true,last=performance.now(),cur=0;
+let vals={},timers=[],parts=[],nodes={},stats={},on={},statsDirty=true,lastPop={};
+
+const api={
+  s:{},
+  get on(){return on},
+  clock:()=>clock,
+  node(id,x,y,label,o={}){
+    const k=o.kind||'box';
+    const w=o.w||({person:92,dot:24,db:230}[k]||260), h=o.h||({person:92,dot:24,db:140}[k]||110);
+    const g=mk('g',{class:'node k-'+k},layers.nodes);
+    if(k==='person'||k==='dot')mk('circle',{cx:x,cy:y,r:w/2,class:'shape'},g);
+    else if(k==='db'){const t=y-h/2+16,b=y+h/2-16;
+      mk('path',{d:`M${x-w/2},${t} V${b} A${w/2},16 0 0 0 ${x+w/2},${b} V${t}`,class:'shape'},g);
+      mk('ellipse',{cx:x,cy:t,rx:w/2,ry:16,class:'shape'},g);}
+    else mk('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:14,class:'shape'},g);
+    const ly=o.ly??(k==='person'?y+w/2+36:k==='db'?y+12:y+(o.sub!==undefined?-4:10));
+    if(label){const t=mk('text',{x,y:ly,class:'nlabel'},g);t.textContent=label}
+    let st=null;
+    const n={id,x,y,w,h,g,kind:k,cap:o.cap||0,hits:[]};
+    n.sub=s=>{if(!st)st=mk('text',{x,y:ly+30,class:'nsub'},g);if(st.textContent!==s)st.textContent=s};
+    if(o.sub!==undefined)n.sub(o.sub);
+    n.state=(c,v)=>g.classList.toggle(c,!!v);
+    n.flash=c=>{g.classList.remove(c);g.getBoundingClientRect();g.classList.add(c);setTimeout(()=>g.classList.remove(c),900)};
+    if(o.cap){const my=y+h/2+16;
+      mk('rect',{x:x-w/2,y:my,width:w,height:12,rx:6,class:'mtrack'},g);
+      n.mf=mk('rect',{x:x-w/2,y:my,width:0,height:12,rx:6,class:'mfill'},g);
+      const tx=x-w/2+w/1.6;mk('line',{x1:tx,x2:tx,y1:my-5,y2:my+17,class:'mtick'},g);
+      n.mx=mk('text',{x:x+w/2,y:my+40,class:'mtext'},g);}
+    nodes[id]=n;return n;
+  },
+  edge(a,b,o={}){const A=nodes[a],B=nodes[b];return mk('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,class:'edge'+(o.dashed?' dashed':'')},layers.edges)},
+  send(a,b,o={}){
+    const A=typeof a==='string'?nodes[a]:a,B=typeof b==='string'?nodes[b]:b;
+    const dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy)||1,off=o.spread?rand(-o.spread,o.spread):0;
+    const px=-dy/len*off,py=dx/len*off;
+    const el=mk('circle',{r:o.r||9,class:'p '+(o.cls||'req'),cx:A.x+px,cy:A.y+py},layers.parts);
+    parts.push({el,x0:A.x+px,y0:A.y+py,x1:B.x+px,y1:B.y+py,t0:clock+(o.delay||0),dur:o.dur||600,cb:o.cb});
+  },
+  at(ms,fn){timers.push({t:clock+ms,fn})},
+  every(ms,fn){const loop=()=>{fn();api.at(ms,loop)};api.at(ms,loop)},
+  stat(k,label,value,tone=''){const p=stats[k];if(!p||p.value!==value||p.tone!==tone||p.label!==label){stats[k]={label,value,tone};statsDirty=true}},
+  text(x,y,s,cls='note l'){const t=mk('text',{x,y,class:cls},layers.fx);t.textContent=s;return t},
+  pop(id,s,tone=''){
+    const now=performance.now();if(lastPop[id]&&now-lastPop[id]<450)return;lastPop[id]=now;
+    const n=nodes[id];const y=n.kind==='person'?n.y-n.w/2-20:n.y-n.h/2-(n.kind==='db'?8:20);
+    const t=mk('text',{x:n.x,y,class:'pop '+tone},layers.fx);t.textContent=s;setTimeout(()=>t.remove(),1850);
+  },
+  hit(id){nodes[id].hits.push(clock)},
+  load(id){const n=nodes[id];n.hits=n.hits.filter(t=>clock-t<1000);return n.hits.length},
+  say(t){$('#say').textContent=t},
+  status(s,tone){const p=$('#pill');if(p.textContent!==s)p.textContent=s;p.className=tone||''},
+};
+
+/* shared by the investigation scenes: the evidence panel and the case file */
+function caseKit(a,s){
+  const fmt=ms=>ms>=1000?(ms/1000).toFixed(1)+' s':(ms<10?ms.toFixed(1):Math.round(ms))+' ms';
+  const panel=mk('g',{},layers.fx),caseG=mk('g',{},layers.fx);s.case=[];s.seen=new Set();
+  const drawCase=()=>{caseG.replaceChildren();const X=1272;
+   mk('rect',{x:X-12,y:24,width:328,height:852,rx:12,class:'panelbox'},caseG);
+   mk('text',{x:X+8,y:66,class:'ptitle'},caseG).textContent='Case file';
+   s.case.slice(-13).forEach((c,i)=>{const y=112+i*58;
+    mk('text',{x:X+8,y,class:'cmark '+c.tone},caseG).textContent=c.mark==='~'?'◐':c.mark;
+    mk('text',{x:X+40,y,class:'ctext'},caseG).textContent=c.text;
+    if(c.sub)mk('text',{x:X+40,y:y+23,class:'csub'},caseG).textContent=c.sub})};
+  const note=(mark,tone,text,sub)=>{s.case.push({mark,tone,text,sub});drawCase()};
+  const box=t=>{panel.replaceChildren();mk('rect',{x:40,y:466,width:1196,height:410,rx:12,class:'panelbox'},panel);mk('text',{x:70,y:510,class:'ptitle'},panel).textContent=t};
+  const row=(y,label,val,tone,pct)=>{mk('text',{x:70,y,class:'pmetric'},panel).textContent=label;mk('text',{x:520,y,class:'pval '+(tone||'')},panel).textContent=val;
+   if(pct!=null){mk('rect',{x:720,y:y-17,width:460,height:18,rx:9,class:'mtrack'},panel);mk('rect',{x:720,y:y-17,width:Math.max(4,460*pct),height:18,rx:9,class:'mfill'},panel)}};
+  const verdict=t=>{mk('text',{x:70,y:830,class:'pverdict'},panel).textContent=t};
+  drawCase();
+  return{fmt,panel,note,box,row,verdict};
+}
+
+/* ---------- scenes ---------- */
+const scenes=[
+{key:'n-plus-one',seg:'Segment 1',tab:'N+1',title:'The slow page',
+ say:'Customers say “My orders” is slow. What would you check first?',
+ foot:'Simulated. Each round trip takes the slider’s time, of which 0.4 ms is the database working (less with an index or bigger servers). The app adds 30 ms.',
+ groups:[
+  {title:'Run it',items:[{k:'load',key:'L',label:'Load “My orders”',fn(a){a.s.load()}},{k:'newc',key:'N',label:'A new customer visits',fn(a){a.s.newCustomer()}}]},
+  {title:'Investigate',items:[
+   {k:'server',key:'S',label:'Check the server',fn(a){a.s.look('server')}},
+   {k:'dbcheck',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
+   {k:'trace',key:'T',label:'Open a trace',fn(a){a.s.look('trace')}},
+   {k:'code',key:'O',label:'Read the code',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'cache',key:'K',label:'Add a cache',toggle:1},
+   {k:'index',key:'I',label:'Add an index',toggle:1},
+   {k:'big',key:'B',label:'Bigger servers',toggle:1},
+   {k:'par',key:'P',label:'Run the queries in parallel',toggle:1},
+   {k:'batch',key:'W',label:'Batch fetch (25 per query)',toggle:1},
+   {k:'join',key:'J',label:'Eager load (JOIN FETCH)',toggle:1},
+   {k:'page',key:'G',label:'Show 20 orders per page',toggle:1}]},
+  ],
+ sliders:[{k:'n',label:'Orders on the page',min:5,max:300,step:5,def:200},{k:'lat',label:'Database round trip',min:1,max:30,step:1,def:2,unit:' ms'}],
+ build(a){
+  const s=a.s,o=a.on;s.case=[];s.seen=new Set();s.cached=new Set();s.busy=false;s.queued=0;s.loads=0;s.last=null;s.watch=null;s.panelKind=null;s.revealed=false;s.gen=0;s.cust=0;
+  a.node('web',150,300,'Browser',{kind:'person'});
+  a.node('app',560,300,'Poutine Express',{sub:'monolith'});
+  const db=a.node('db',1040,300,'Postgres',{kind:'db',sub:'idle'});
+  const redis=a.node('redis',800,95,'Redis',{kind:'cache',w:190,h:80});
+  a.edge('web','app');const dbEdge=a.edge('app','db'),rEdge=a.edge('app','redis',{dashed:1});
+  const watch=a.text(150,190,'','watch');watch.setAttribute('text-anchor','middle');
+  const farT=a.text(800,262,'','note m');
+  a.text(355,262,'GET /my-orders','note m');
+  const panel=mk('g',{},layers.fx),caseG=mk('g',{},layers.fx);
+  const fmt=ms=>ms>=1000?(ms/1000).toFixed(1)+' s':(ms<10?ms.toFixed(1):Math.round(ms))+' ms';
+  s.layout=()=>{redis.g.style.display=rEdge.style.display=o.cache?'':'none';
+   dbEdge.classList.toggle('dashed',vals.lat>=20);farT.textContent=`${vals.lat} ms per round trip`};
+  const sim=()=>{const N=vals.n,n=o.page?Math.min(N,20):N,rtt=Math.max(.5,vals.lat-.4),f=(o.index?.5:1)*(o.big?.7:1),ex=.4*f,app=30;
+   let mode,list;
+   if(o.join){mode='join';const e=2.5*f;list=[{t:0,d:rtt+e,e,sql:'SELECT … JOIN order_items'}]}
+   else if(o.batch){mode='batch';const e=1.2*f;list=[{t:0,d:rtt+ex,e:ex,sql:'SELECT * FROM orders'}];
+    for(let i=0;i<Math.ceil(n/25);i++)list.push({t:rtt+ex+i*(rtt+e),d:rtt+e,e,sql:'SELECT … WHERE id IN (…25 ids)'})}
+   else{mode=o.par?'par':'seq';list=[{t:0,d:rtt+ex,e:ex,sql:'SELECT * FROM orders'}];
+    for(let i=0;i<n;i++)list.push({t:(o.par?1+Math.floor(i/10):i+1)*(rtt+ex),d:rtt+ex,e:ex,sql:'SELECT * FROM order_items WHERE order_id = ?'})}
+   const end=Math.max(...list.map(x=>x.t+x.d)),dbWall=mode==='par'?(1+Math.ceil(n/10))*ex:list.reduce((t,x)=>t+x.e,0);
+   return{mode,q:list.length,list,end,app,total:app+end,dbWall,wait:end-dbWall}};
+  const drawCase=()=>{caseG.replaceChildren();const X=1272;
+   mk('rect',{x:X-12,y:24,width:328,height:852,rx:12,class:'panelbox'},caseG);
+   mk('text',{x:X+8,y:66,class:'ptitle'},caseG).textContent='Case file';
+   s.case.slice(-13).forEach((c,i)=>{const y=112+i*58;
+    mk('text',{x:X+8,y,class:'cmark '+c.tone},caseG).textContent=c.mark==='~'?'◐':c.mark;
+    mk('text',{x:X+40,y,class:'ctext'},caseG).textContent=c.text;
+    if(c.sub)mk('text',{x:X+40,y:y+23,class:'csub'},caseG).textContent=c.sub})};
+  const note=(mark,tone,text,sub)=>{s.case.push({mark,tone,text,sub});drawCase()};
+  s.note=note;
+  const box=t=>{panel.replaceChildren();mk('rect',{x:40,y:466,width:1196,height:410,rx:12,class:'panelbox'},panel);mk('text',{x:70,y:510,class:'ptitle'},panel).textContent=t};
+  const row=(y,label,val,tone,pct)=>{mk('text',{x:70,y,class:'pmetric'},panel).textContent=label;mk('text',{x:520,y,class:'pval '+(tone||'')},panel).textContent=val;
+   if(pct!=null){mk('rect',{x:720,y:y-17,width:460,height:18,rx:9,class:'mtrack'},panel);mk('rect',{x:720,y:y-17,width:Math.max(4,460*pct),height:18,rx:9,class:'mfill'},panel)}};
+  const verdict=t=>{mk('text',{x:70,y:830,class:'pverdict'},panel).textContent=t};
+  const drawTrace=r=>{s.panelKind='trace';
+   box(r.mode==='hit'?`Trace · GET /my-orders · ${fmt(r.total)} · served from Redis`:`Trace · GET /my-orders · ${fmt(r.total)} · ${r.q} quer${r.q>1?'ies':'y'}`);
+   const L=430,W=770,sc=W/r.total;let y=556;
+   const bar=(t,w,cls,yy)=>mk('rect',{x:L+t*sc,y:yy-15,width:Math.max(2,w*sc),height:16,rx:3,class:cls},panel);
+   const lbl=(t,yy)=>{mk('text',{x:70,y:yy,class:'pmono'},panel).textContent=t};
+   lbl('GET /my-orders',y);bar(0,r.total,'tb-app',y);y+=27;
+   r.list.slice(0,8).forEach(it=>{lbl(it.sql,y);bar(15+it.t,it.d-it.e,'tb-net',y);bar(15+it.t+it.d-it.e,it.e,'tb-db',y);y+=27});
+   if(r.list.length>8){mk('text',{x:70,y,class:'pmetric'},panel).textContent=`… and ${r.list.length-8} more, ${r.mode==='par'?'10 at a time':'one after another'}`}
+   mk('text',{x:70,y:828,class:'pmetric'},panel).textContent='Where the time went';
+   let x=0;[[r.app,'tb-app'],[r.dbWall,'tb-db'],[r.wait,'tb-net']].forEach(([v,c])=>{if(v>0){bar(x,v,c,828);x+=v}});
+   mk('text',{x:L,y:862,class:'pmono'},panel).textContent=`app ${fmt(r.app)} · database working ${fmt(r.dbWall)} · waiting on round trips ${fmt(r.wait)}`};
+  s.look=k=>{
+   if(k==='server'){s.panelKind=k;box('App server, while the page loads');
+    row(570,'CPU','9%','ok',.09);row(625,'Memory','41%','ok',.41);row(680,'Threads busy','2 of 32','ok',2/32);row(735,'Errors','0','ok');
+    verdict('Not busy. It is waiting on something.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','Server overloaded?','CPU 9%. It is waiting.');a.say('The server is barely working. So where does the time go?')}}
+   if(k==='db'){s.panelKind=k;const r=sim();box('Postgres');
+    const med=[...r.list].sort((x,y)=>x.d-y.d)[r.list.length>>1].d;
+    row(570,'Median request (as the app sees it)',fmt(med),'ok');row(625,'p99 request',fmt(med*1.4),'ok');row(680,'Slow-query log (over 100 ms)','empty','ok');row(735,'Database CPU','6%','ok',.06);
+    verdict(`Each request to the database is fast: ${fmt(med)}.`);
+    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','A slow query?',`median request ${fmt(med)}`);a.say('Every database request is fast, yet the page is slow. What are we missing?')}}
+   if(k==='code'){s.panelKind=k;const m=o.join?'join':o.batch?'batch':'lazy';box({lazy:'OrderController.java',join:'OrderRepository.java',batch:'application.properties'}[m]);
+    CODE[m].forEach(([t,c],i)=>{mk('text',{x:70,y:575+i*40,class:'code'+(c?' '+c:'')},panel).textContent=t});
+    verdict(m==='lazy'?(s.revealed?`Looks like one query. The ORM ran ${s.last?s.last.q:'…'}.`:'Looks like one query.'):m==='join'?'One query, items included.':'Still lazy, loaded 25 at a time.');
+    if(!s.seen.has(k)&&m==='lazy'&&s.revealed){s.seen.add(k);note('✓','ok','The ORM did it','each order lazily loads its items')}}
+   if(k==='trace'){const first=!s.revealed;s.revealed=true;const r=s.last||sim();drawTrace(r);if(first)a.at(900,s.load);
+    if(!s.seen.has(k)&&r.q>5){s.seen.add(k);note('✓','ok',`${r.q} queries, one page`,'N+1: one query per order');a.say(`${r.q} queries for one page view. How would you fix it?`)}}};
+  const CODE={
+   lazy:[['@GetMapping("/my-orders")',''],['List<Order> myOrders(User user) {',''],['  return orderRepository.findByUser(user);',''],['}',''],['// the page then shows order.getItems()','']],
+   join:[['@Query("select distinct o from Order o',''],['  join fetch o.items','ok'],['  where o.user = :user")',''],['List<Order> findMine(User user);',''],['// one query, items included','ok']],
+   batch:[['spring.jpa.properties.hibernate.default_batch_fetch_size=25','ok'],['',''],['# lazy, but loaded 25 at a time','ok']]};
+  s.slid=()=>{s.layout();clearTimeout(s.slideT);s.slideT=setTimeout(()=>{s.cached.clear();s.gen++;
+   s.pending=r=>note('•','',`${vals.n} orders, ${vals.lat} ms trips`,`page: ${fmt(r.total)}`);s.load()},450)};
+  s.newCustomer=()=>{s.cust++;s.gen++;s.pending=o.cache?r=>note('~','warn',`New customer: ${fmt(r.total)}`,'cache miss, full price'):null;s.load()};
+  const V={
+   index:['✗','bad','Add an index',r=>'queries were fast'],
+   big:['✗','bad','Bigger servers',r=>s.revealed?`${r.q} trips in a row`:'nothing was busy'],
+   par:['~','warn','Parallel',r=>'takes all 10 connections'],
+   batch:['✓','ok','Batch fetch',r=>s.revealed?`${r.q} queries, one config line`:'one config line'],
+   join:['✓','ok','JOIN FETCH',r=>'1 query'],
+   page:['~','warn','20 per page',r=>s.revealed?'still N+1, smaller N':'less to load, still slowish'],
+   };
+  s.toggled=k=>{s.layout();s.gen++;s.pending=null;
+   if(k==='cache'){s.cached.clear();if(!o.cache)return s.load();
+    s.pending=r=>{note('~','warn',`Cache, first visit: ${fmt(r.total)}`,'the first visit pays full price');
+     s.pending=r2=>{note('~','warn',`Cache, repeat: ${fmt(r2.total)}`,'new customers and deploys: slow');a.say('Repeat visits are fast. Who still gets the slow page?')};s.queued++};
+    return s.load()}
+   s.cached.clear();
+   if(o[k]&&V[k]){const prev=s.lastMiss,[m,t,l,sub]=V[k];
+    s.pending=r=>note(m,t,`${l}: ${fmt(r.total)}`,(prev!=null?`was ${fmt(prev)} · `:'')+sub(r))}
+   s.load()};
+  const finish=(r,hit,g)=>{s.busy=false;s.last=r;if(!hit)s.lastMiss=r.total;s.watch=null;const slow=r.total>300;
+   watch.textContent=fmt(r.total);watch.setAttribute('class','watch '+(slow?'bad':'ok'));
+   a.status(`${slow?'Slow':'Fast'} page: ${fmt(r.total)}`,slow?'bad':'ok');
+   a.stat('ms','Page time',fmt(r.total),slow?'bad':'ok');if(!s.revealed){const med=r.list.length?[...r.list].sort((x,y)=>x.d-y.d)[r.list.length>>1].d:0;a.stat('med','Median database request',hit?'none, cache hit':fmt(med),'ok');return finishTail(r,hit,g)}
+   delete stats.med;statsDirty=true;
+   a.stat('q','Database queries',r.q,r.q>5?'bad':'ok');
+   a.stat('sum','How it adds up',hit?'served from Redis':`${r.q} trip${r.q>1?'s':''} × ${vals.lat} ms + 30 ms app`);
+   finishTail(r,hit,g)};
+  const finishTail=(r,hit,g)=>{
+   if(s.panelKind==='trace')drawTrace(r);
+   if(!s.loads++)note('•','',`Page takes ${fmt(r.total)}`,`for a customer with ${vals.n} orders`);
+   if(s.pending&&g===s.gen){const p=s.pending;s.pending=null;p(r,hit)}
+   if(s.queued){s.queued--;a.at(700,s.load)}};
+  s.load=()=>{if(s.busy){s.queued++;return}s.busy=true;
+   const key=`c${vals.n}-${s.cust}`,g=s.gen,hit=o.cache&&s.cached.has(key);
+   const r=hit?{mode:'hit',q:0,list:[],end:0,app:3,total:3,dbWall:0,wait:0}:sim();
+   const phase=hit?600:Math.min(6500,Math.max(350,r.end*3));
+   s.watch={t0:a.clock(),vis:400+phase+(hit?0:760)+400,total:r.total};s.qc=0;db.sub('idle');watch.setAttribute('class','watch');a.status('Loading “My orders”','');
+   const done=()=>a.send('app','web',{cls:'ok',dur:400,cb:()=>finish(r,hit,g)});
+   a.send('web','app',{dur:400,cb:()=>{
+    if(hit){a.send('app','redis',{dur:300,cb:()=>{a.pop('redis','cache hit','ok');a.send('redis','app',{cls:'ok',dur:300,cb:done})}});return}
+    if(!s.revealed){const med=[...r.list].sort((x,y)=>x.d-y.d)[r.list.length>>1].d;
+     a.send('app','db',{r:14,dur:phase/2+380,cb:()=>{a.hit('db');db.sub(`median ${fmt(med)}`);
+      a.send('db','app',{cls:'ok',r:14,dur:phase/2+380,cb:()=>{if(o.cache&&g===s.gen){s.cached.add(key);a.send('app','redis',{cls:'ok',dur:300});a.pop('redis','stored','ok')}done()}})}});return}
+    let back=0;const big=r.mode==='join'||r.mode==='batch';
+    r.list.forEach((it,i)=>a.at(it.t/r.end*phase,()=>a.send('app','db',{r:big?14:5,spread:big?0:30,dur:380,cb:()=>{a.hit('db');s.qc++;db.sub(`${s.qc} quer${s.qc>1?'ies':'y'}`);
+     if(i===0)a.pop('db',r.mode==='join'?'1 query with a JOIN':'SELECT * FROM orders',r.mode==='join'?'ok':'');
+     if(i===1)a.at(600,()=>a.pop('db',r.mode==='batch'?'WHERE id IN (…25)':'SELECT items WHERE order_id = ?',r.mode==='batch'?'ok':'bad'));
+     a.send('db','app',{cls:'ok',r:big?14:5,spread:big?0:30,dur:380,cb:()=>{if(++back<r.list.length)return;
+      if(o.cache&&g===s.gen){s.cached.add(key);a.send('app','redis',{cls:'ok',dur:300});a.pop('redis','stored','ok')}done()}})}})));
+   }})};
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+  s.layout();drawCase();s.load();
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ onSlide(k,a){a.s.slid()},
+ frame(a){const w=a.s.watch;if(!w)return;const v=Math.min(w.total,w.total*(a.clock()-w.t0)/w.vis);
+  const t=layers.fx.querySelector('.watch');if(t)t.textContent=v>=1000?(v/1000).toFixed(1)+' s':Math.round(v)+' ms'}},
+
+
+{key:'herd',seg:'Segment 2',tab:'Herd',title:'The freeze',
+ say:'Every few seconds the whole site freezes, then recovers on its own. What would you check first?',
+ foot:'Simulated and scaled down: each dot stands for many customers, and Postgres’s capacity is drawn as 10 queries a second; past that, queries wait in line. Hot keys live 7 s in Redis.',
+ sliders:[{k:'cust',label:'Customers online',min:18,max:36,step:6,def:36}],
+ groups:[
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'server',key:'S',label:'Check the server',fn(a){a.s.look('server')}},
+   {k:'db',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
+   {k:'trace',key:'T',label:'Trace a slow request',fn(a){a.s.look('trace')}},
+   {k:'keys',key:'C',label:'Inspect the cache keys',fn(a){a.s.look('keys')}}]},
+  {title:'The room’s fix',items:[
+   {k:'jitter',key:'J',label:'Jitter the TTLs',toggle:1},
+   {k:'coalesce',key:'O',label:'One rebuild per key',toggle:1},
+   {k:'refresh',key:'E',label:'Refresh before expiry',toggle:1},
+   {k:'longttl',key:'L',label:'Longer TTL (21 s)',toggle:1},
+   {k:'bigdb',key:'B',label:'Bigger database (20/s)',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{fmt,panel,note,box,row,verdict}=caseKit(a,s);
+  const cap=()=>o.bigdb?20:10,ttl=()=>o.longttl?21000:7000,newTtl=()=>ttl()*(o.jitter?rand(.9,1.1):1);
+  Object.assign(s,{baseWorst:0,lat:[],series:[],req:[],hits:[],revealed:false,pending:null,slowest:null,burst:0,burstT:0,basePeak:0,anyToggle:false,lastSample:0});
+  for(let i=0;i<36;i++)a.node('c'+i,80+(i%6)*40,110+Math.floor(i/6)*46,'',{kind:'dot'});
+  const crowd=a.text(180,410,'','note m');
+  const cache=a.node('cache',640,240,'Redis',{kind:'cache',w:330,h:300,ly:132,sub:'hit rate …'});
+  const db=a.node('db',1060,240,'Postgres',{kind:'db',cap:10});
+  a.edge('cache','db');
+  const slotG=mk('g',{},layers.fx);slotG.style.display='none';
+  s.keys=['home','menu','deals','top-10'].map((nm,i)=>{const y=212+i*44;
+   mk('text',{x:500,y:y+6,class:'slotname'},slotG).textContent=nm;
+   mk('rect',{x:580,y:y-8,width:190,height:16,rx:8,class:'slotbar'},slotG);
+   const f=mk('rect',{x:580,y:y-8,width:190,height:16,rx:8,class:'slotfill'},slotG);
+   return{nm,set:0,ttl:7000,exp:7000,inflight:0,waiters:[],refreshing:false,f}});
+  const clockT=t=>{const x=t/1000;return `12:${String(Math.floor(x/60)).padStart(2,'0')}:${(x%60).toFixed(1).padStart(4,'0')}`};
+  const crowdUpd=()=>{crowd.textContent=`${vals.cust} customers online`;for(let i=0;i<36;i++)nodes['c'+i].g.style.opacity=i<vals.cust?'':'.25'};
+  s.crowdUpd=crowdUpd;crowdUpd();
+  const rec=(ms,t0)=>{s.lat.push({t:a.clock(),ms});const p=s.pending;if(p&&t0>p.start+2500)p.worst=Math.max(p.worst,ms)};
+  const back=(i,ms,t0)=>a.send('cache','c'+i,{cls:'ok',r:5,dur:420,cb:()=>rec(ms,t0)});
+  const rebuild=cb=>a.send('cache','db',{cls:'bad',r:6,spread:40,dur:420,cb:()=>{a.hit('db');const over=Math.max(0,a.load('db')-cap());
+   a.at(350+90*over,()=>a.send('db','cache',{cls:'ok',r:6,spread:40,dur:420,cb:()=>cb(30+over*110,over)}))}});
+  const req=i=>{const k=s.keys[Math.floor(Math.random()*4)];
+   const t0=a.clock();a.send('c'+i,'cache',{r:5,dur:420,cb:()=>{const now=a.clock();s.req.push(now);
+    if(now<k.exp){s.hits.push(now);return back(i,8+Math.random()*6,t0)}
+    if(o.coalesce&&k.inflight>0){k.waiters.push({i,t0});return}
+    k.inflight++;
+    rebuild((ms,over)=>{k.inflight--;
+     /* without jitter the keys stay on one shared schedule, as if one warm-up wrote them all */
+     if(a.clock()>=k.exp){k.ttl=newTtl();if(o.jitter)k.set=a.clock();else{k.set=k.exp;while(k.set+k.ttl<=a.clock())k.set+=k.ttl}k.exp=k.set+k.ttl}
+     if(!s.slowest||ms>=s.slowest.ms||a.clock()-s.slowest.t>15000)s.slowest={key:k.nm,ms,over,t:a.clock()};
+     back(i,ms,t0);k.waiters.splice(0).forEach(w=>back(w.i,ms,w.t0))})}})};
+  for(let i=0;i<36;i++){const loop=()=>a.at(rand(700,2100),()=>{if(i<vals.cust)req(i);loop()});loop()}
+  const drawDash=()=>{box('Dashboard · slowest page, last 30 seconds');
+   const X0=150,X1=1200,Y0=840,Y1=560,MAX=3000,toY=v=>Y0-Math.min(v,MAX)/MAX*(Y0-Y1),N=120;
+   [0,1000,2000,3000].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=v?v/1000+' s':'0'});
+   mk('polyline',{points:s.series.map((v,i)=>`${X0+(i+N-s.series.length)*(X1-X0)/(N-1)},${toY(v)}`).join(' '),class:'line-off'},panel)};
+  s.look=k=>{s.panelKind=k;
+   if(k==='dash'){drawDash();const worst=Math.max(0,...s.series);
+    if(!s.seen.has(k)&&worst>500){s.seen.add(k);note('•','','Freezes like clockwork',`every ${ttl()/1000} s, up to ${fmt(worst)}`);a.say(`It spikes like clockwork, every ${ttl()/1000} seconds. What happens every ${ttl()/1000} seconds?`)}}
+   if(k==='server'){box('App servers');
+    row(570,'CPU','12%','ok',.12);row(625,'Garbage-collection pauses','none over 100 ms','ok');row(680,'Scheduled jobs','none','ok');row(735,'Errors','timeouts, only in freezes','ok');
+    verdict('The app is fine. It is waiting.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','A cron job or GC?','nothing scheduled, no pauses');a.say('No cron, no garbage collection. The app is just waiting. On what?')}}
+   if(k==='db'){box('Postgres');
+    row(570,'Load right now',`${a.load('db')} queries/s`,'ok');row(625,'Capacity (scaled)',`${cap()} queries/s`,'ok');
+    row(680,'Worst second, last 15 s',`${s.burst} queries`,s.burst>cap()?'bad':'ok',Math.min(1,s.burst/(cap()*3)));row(735,'Slow-query log','the same 4 queries, again and again','ok');
+    verdict(s.burst>cap()?`${s.burst} queries in one second, then quiet.`:'Calm right now. Wait for a freeze.');
+    if(!s.seen.has(k)&&s.burst>cap()){s.seen.add(k);note('•','bad','Database swamped',`${s.burst} queries in one second`);a.say(`${s.burst} queries in the same second, then nothing. Why would everyone ask at once?`)}}
+   if(k==='trace'){const w=s.slowest;
+    if(!w||w.ms<300){box('Trace');verdict('No slow request yet. Wait for the next freeze.');return}
+    box(`Trace · GET /${w.key} · ${fmt(w.ms)}`);
+    const L=470,W=730,sc=W/w.ms,bar=(t,d,c,y)=>mk('rect',{x:L+t*sc,y:y-15,width:Math.max(3,d*sc),height:16,rx:3,class:c},panel),
+     lbl=(t,y)=>{mk('text',{x:70,y,class:'pmono'},panel).textContent=t};
+    lbl(`GET /${w.key}`,570);bar(0,w.ms,'tb-app',570);
+    lbl(`Redis GET ${w.key}: miss`,610);bar(1,2,'tb-db',610);
+    lbl('waiting for the database',650);bar(3,w.ms-30,'tb-net',650);
+    lbl(`SELECT … FROM ${w.key}`,690);bar(w.ms-27,25,'tb-db',690);
+    verdict(`Missed the cache, then waited behind ${w.over} other queries.`);
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Everyone rebuilds at once',`cache miss, then ${fmt(w.ms)} in line`);a.say('This request missed the cache, then queued behind dozens of others asking the same question. Why did they all miss together?')}}
+   if(k==='keys'){s.revealed=true;slotG.style.display='';box('Redis · hot keys');
+    [['key',70],['cached at',300],['TTL',560],['expires at',760]].forEach(([t,x])=>{mk('text',{x,y:565,class:'pmetric'},panel).textContent=t});
+    s.keys.forEach((x,i)=>{const y=610+i*38;[[x.nm,70],[clockT(x.set),300],[fmt(x.ttl),560],[clockT(x.exp),760]].forEach(([t,xx])=>{mk('text',{x:xx,y,class:'pmono'},panel).textContent=t})});
+    const exps=s.keys.map(x=>x.exp),together=Math.max(...exps)-Math.min(...exps)<600;
+    verdict(together?'All four expire at the same moment.':'The expiries are spread out.');
+    if(!s.seen.has(k)&&together){s.seen.add(k);note('✓','ok','Keys expire together','cached at once, same TTL');a.say('All four hot keys were cached at the same moment with the same TTL. They expire together. How would you fix it?')}}};
+  s.toggled=k=>{s.anyToggle=true;const now=a.clock();
+   if(k==='jitter'){if(o.jitter)s.keys.forEach((x,j)=>{x.exp=now+500+(j+rand(.1,.4))*x.ttl/4});else{const m=Math.max(...s.keys.map(x=>x.exp));s.keys.forEach(x=>x.exp=m)}}
+   if(!o[k]){s.pending=null;return}
+   const [l,sub]={jitter:['Jitter','keys expire at different times'],coalesce:['One rebuild per key','one query per key, rest wait'],refresh:['Refresh early','refreshed before anyone misses'],longttl:['Longer TTL','fewer freezes, just as big'],bigdb:['Bigger database','smaller freeze, bigger bill']}[k];
+   s.pending={start:now,k,l,sub,peak:0,worst:0};a.say('Watch the next cycle.')};
+  s.tick=()=>{const now=a.clock();db.cap=cap();
+   s.keys.forEach(k=>{const r=Math.max(0,(k.exp-now)/k.ttl);k.f.setAttribute('width',190*Math.min(1,r));k.f.classList.toggle('exp',r<=0);
+    if(o.refresh&&!k.refreshing&&k.exp>now&&k.exp-now<1200){k.refreshing=true;rebuild(()=>{k.refreshing=false;k.ttl=newTtl();k.set=a.clock();k.exp=k.set+k.ttl})}});
+   s.lat=s.lat.filter(x=>now-x.t<1000);s.req=s.req.filter(t=>now-t<5000);s.hits=s.hits.filter(t=>now-t<5000);
+   const hr=s.req.length?Math.round(s.hits.length/s.req.length*100):100;cache.sub(`hit rate ${hr}%`);
+   const load=a.load('db'),worst=Math.max(10,...s.lat.map(x=>x.ms));
+   if(load>=s.burst||now-s.burstT>15000){s.burst=load;s.burstT=now}
+   if(!s.anyToggle){s.basePeak=Math.max(s.basePeak,load);s.baseWorst=Math.max(s.baseWorst,worst)}
+   if(now-s.lastSample>=250){s.lastSample=now;s.series.push(Math.max(10,...s.lat.filter(x=>now-x.t<250).map(x=>x.ms)));if(s.series.length>120)s.series.shift();if(s.panelKind==='dash')drawDash()}
+   a.stat('p','Slowest page, last second',fmt(worst),worst>500?'bad':'ok');
+   a.stat('hr','Cache hit rate, last 5 s',hr+'%',hr<90?'warn':'ok');
+   a.stat('dbl','Database load',`${load}/s of ${cap()}/s`,load>cap()?'bad':'ok');
+   a.status(worst>500?'The site is frozen':load>cap()?'Database overloaded':'Site is fine',worst>500?'bad':load>cap()?'warn':'ok');
+   const p=s.pending;if(p){if(now-p.start>2500)p.peak=Math.max(p.peak,load);
+    if(now-p.start>Math.min(1.5*ttl(),ttl()+3000)+1500){s.pending=null;const base=Math.max(s.baseWorst,2000),w=Math.max(p.worst,10),
+      /* a longer TTL only spaces the freezes out; any freeze left is as big as before */
+      [m,t]=w<300?['✓','ok']:p.k==='longttl'&&!o.jitter&&!o.coalesce&&!o.refresh&&!o.bigdb?['✗','bad']:w<base*.75?['~','warn']:['✗','bad'];
+     note(m,t,`${p.l}: ${fmt(w)}`,p.sub)}}};
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ onSlide(k,a){a.s.crowdUpd()},
+ frame(a){a.s.tick()}},
+{key:'herd-7am',under:'herd',seg:'Segment 2 · A true story',tab:'7 AM rush',title:'The 7 AM rush',
+ say:'The partner’s new API only answers from 7:00 to 12:00, and the inventory and appointments it holds are time sensitive. At 7:00 a scheduled job in another service puts 3,000 items on a queue, and our booking sync picks them up. We have handled 30,000 calls before. What could go wrong?',
+ foot:'A scaled illustration, not measured data. From the real story: the 7:00 cron, the queue, one partner call per item, many Inventory calls. The model: 200 listener threads, 500 calls a second per pod, Postgres caps at 4,000, a 2 s timeout, 3 tries. 4× speed. Amber dots are retries.',
+ sliders:[{k:'items',label:'Items to fetch at 7:00',min:1000,max:6000,step:1000,def:3000,show:v=>v.toLocaleString('en-CA')},
+  {k:'pods',label:'Inventory service pods',min:0,max:4,step:1,def:0,show:v=>`${2**v}`}],
+ groups:[
+  {title:'Run it',items:[{k:'run',key:'M',label:'Run the 7:00 sync again',fn(a){a.s.run()}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'sync',key:'S',label:'Check the sync job',fn(a){a.s.look('sync')}},
+   {k:'svc',key:'D',label:'Check Inventory service',fn(a){a.s.look('svc')}},
+   {k:'trace',key:'T',label:'Trace one item',fn(a){a.s.look('trace')}},
+   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'jitter',key:'J',label:'Spread the starts over 5 min',toggle:1},
+   {k:'limit',key:'L',label:'Rate-limit our calls (300/s)',toggle:1},
+   {k:'backoff',key:'B',label:'Retry with backoff and jitter',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s);
+  const DT=.2,CALLS=12,TO=2,CUST=100,VERDICT_AT=120,THREADS=200,CONC=THREADS*CALLS,TRIES=3,BACK=30;
+  const sum=x=>x.reduce((p,v)=>p+v,0);
+  const pods=()=>2**vals.pods,cap=()=>Math.min(pods()*500,4000),nf=n=>Math.round(n).toLocaleString('en-CA');
+  const hms=t=>{const x=Math.floor(7*3600+t);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
+  const clockT=a.text(200,128,'','watch');clockT.setAttribute('text-anchor','middle');
+  const sync=a.node('sync',200,300,'Booking sync',{w:250,sub:''});
+  const tp=a.node('tp',580,110,'Partner API',{w:250,h:96,sub:''});
+  const svc=a.node('svc',620,330,'Inventory service',{w:300,sub:''});
+  const app=a.node('app',1020,110,'Customer app',{w:250,h:96,sub:''});
+  const db=a.node('db',1040,330,'Postgres',{kind:'db',sub:''});
+  a.edge('sync','tp');a.edge('sync','svc');a.edge('app','svc');a.edge('svc','db');
+  const FIX={jitter:'Spread starts',limit:'Rate limit',backoff:'Backoff'};
+  /* particles: one dot stands for ~120 calls (~80 for customers) */
+  const CH={pt:['sync','tp','req'],tpb:['tp','sync','ok'],nw:['sync','svc','req'],ret:['sync','svc','retry'],err:['svc','sync','bad'],okb:['svc','sync','ok'],
+   cu:['app','svc','req'],cuok:['svc','app','ok'],cubad:['svc','app','bad'],dbq:['svc','db','req'],dbr:['db','svc','ok']};
+  const acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
+  const emit=()=>{for(const k in acc){const[f,to,cls]=CH[k],n=Math.min(14,Math.ceil(acc[k]/(k.startsWith('cu')?80:120)));
+   for(let i=0;i<n;i++)a.send(f,to,{cls,r:5,spread:30,dur:480,delay:i*14});delete acc[k]}};
+  /* calls waiting to be sent, by attempt: first try, second, third */
+  const add=(at,lv,n)=>{const k=Math.round(at/DT),sl=s.slots[k]||(s.slots[k]=[0,0,0]);sl[lv]+=n};
+  s.run=()=>{const g=(s.gen||0)+1,N=vals.items;
+   Object.assign(s,{gen:g,N,t:s.gen?-4:-10,slots:{},ptr:0,ob:[0,0,0],qs:[0,0,0],hold:[],qc:0,h:1,over:0,done:0,fetched:0,errs:0,back:0,partner:0,
+    peak:0,worstCust:0,downSecs:0,everDown:false,down:false,sat:false,bins:[],binIn:0,binCF:0,finished:null,stopped:false,n:0,
+    starts:Array.from({length:N},()=>o.jitter?Math.random()*300:0).sort((x,y)=>x-y)})};
+  const step=()=>{if(s.stopped)return;const prev=s.t,t=prev+DT,c=cap();s.t=t;
+   let due=0;while(s.ptr<s.N&&s.starts[s.ptr]<=t){due++;s.ptr++}
+   if(due){s.partner+=due;put('pt',due);add(t+.6,0,due*CALLS);const g=s.gen;a.at(300,()=>{if(g===s.gen)put('tpb',due)})}
+   const key=Math.round(t/DT),sl=s.slots[key]||[0,0,0];delete s.slots[key];sl.forEach((v,l)=>s.ob[l]+=v);
+   /* 200 listener threads, each item's 12 calls in parallel: at most 2,400 calls in flight, counting calls stuck until their timeout */
+   s.hold=s.hold.filter(h=>h.t>t);const busy=sum(s.qs)+sum(s.hold.map(h=>h.n)),obT=sum(s.ob);
+   let rel=Math.min(obT,Math.max(0,CONC-busy));if(o.limit)rel=Math.min(rel,300*DT);
+   const fr=obT?rel/obT:0;let relR=0;s.ob=s.ob.map((v,l)=>{const x=v*fr;s.qs[l]+=x;if(l)relR+=x;return v-x});
+   put('nw',rel-relR);put('ret',relR);
+   const cu=CUST*DT;s.qc+=cu;put('cu',cu);
+   const qs=sum(s.qs),q=qs+s.qc,fs=q?qs/q:0,sv=Math.min(q,c*s.h*DT),svS=sv*fs;
+   if(qs)s.qs=s.qs.map(v=>v*(1-svS/qs));s.qc-=sv*(1-fs);s.done+=svS;put('okb',svS);put('cuok',sv*(1-fs));put('dbq',sv);put('dbr',sv);
+   /* anything that would wait longer than the 2 s timeout fails 2 s later; a failed call is tried again 1 s after that, 3 tries in all */
+   const maxQ=c*s.h*TO,qs2=sum(s.qs),q2=qs2+s.qc;let es=0,ec=0;
+   if(q2>maxQ){const x=q2-maxQ,f2=qs2/q2;es=x*f2;ec=x*(1-f2);s.qc-=ec;
+    const per=s.qs.map(v=>qs2?v/qs2*es:0);s.qs=s.qs.map((v,l)=>v-per[l]);s.hold.push({t:t+TO,n:es});
+    per.forEach((v,l)=>{if(v<=0)return;
+     if(l+1<TRIES){if(o.backoff)for(let i=0;i<8;i++)add(t+TO+rand(1,30),l+1,v/8);else add(t+TO+1,l+1,v)}
+     else{s.back+=v;add(t+BACK,0,v)}})}
+   s.errs+=es;put('err',es);put('cubad',ec);
+   /* a service that stays saturated runs out of database connections and stops answering */
+   s.sat=q2>=maxQ*.9||s.over>=2;
+   if(s.over>=3)s.h=Math.max(.3,s.h-.2*DT);else if(s.over===0)s.h=Math.min(1,s.h+.3*DT);
+   s.down=s.h<.6;if(s.down){s.everDown=true;if(t>=0)s.downSecs+=DT}
+   s.binIn+=rel+cu;s.binCF+=ec;
+   if(Math.floor(t+1e-9)>Math.floor(prev+1e-9)){const b={t:Math.floor(prev+1e-9),v:s.binIn,cf:Math.min(1,s.binCF/CUST)};s.bins.push(b);s.binIn=0;s.binCF=0;
+    if(b.t>=0){s.peak=Math.max(s.peak,b.v);s.worstCust=Math.max(s.worstCust,b.cf)}s.over=b.v>c*1.2?s.over+1:b.v<c*s.h*.9?0:s.over;if(s.panelKind==='dash')drawDash()}
+   s.fetched=Math.min(s.N,Math.floor((s.done+.5)/CALLS));
+   if(s.fetched>=s.N&&s.finished==null)s.finished=t;
+   const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;
+    /* more pods alone can absorb the burst, at several times the hardware: a partial fix */
+    const podsOnly=!Object.keys(FIX).some(x=>o[x]);
+    const[m,tone]=!s.everDown&&s.worstCust<.02?(podsOnly?['~','warn']:['✓','ok']):!s.down?['~','warn']:['✗','bad'];
+    note(m,tone,p.l,s.everDown?`peak ${nf(s.peak)}/s · down ${Math.round(s.downSecs)} s`:`peak ${nf(s.peak)}/s · stayed up`+(podsOnly?` · ${pods()}× the pods`:''))}
+   if(s.finished!=null&&t>Math.max(s.finished,VERDICT_AT)+5)s.stopped=true;
+   if(++s.n%4===0)emit()};
+  a.every(50,step);
+  const drawDash=()=>{box('Dashboard · calls into Inventory service per second');
+   const X0=170,X1=1200,Y0=840,Y1=560,T0=-10,T1=Math.max(170,s.t),c=cap();
+   const raw=Math.max(1500,...s.bins.map(b=>b.v))*1.1,mag=10**Math.floor(Math.log10(raw/2)),nice=Math.ceil(raw/2/mag)*mag*2,top=nice,toY=v=>Y0-v/top*(Y0-Y1),toX=t=>X0+(t-T0)/(T1-T0)*(X1-X0);
+   [0,nice/2,nice].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=nf(v)});
+   mk('line',{x1:X0,x2:X1,y1:toY(c),y2:toY(c),class:'cap'},panel);
+   mk('text',{x:X1,y:toY(c)-10,class:'axis'},panel).textContent=`capacity ${c}/s`;
+   [0,60,120].forEach(t=>{if(t<=T1)mk('text',{x:toX(t)+28,y:Y0+28,class:'axis'},panel).textContent=hms(t).slice(0,5)});
+   mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.v)}`).join(' '),class:'line-off'},panel)};
+  const codeLine=(y,t,cls='')=>{mk('text',{x:70,y,class:'code '+cls},panel).textContent=t};
+  s.look=k=>{s.panelKind=k;const N=nf(s.N),c=cap();
+   if(k==='dash'){drawDash();
+    if(!s.seen.has(k)&&s.peak>c){s.seen.add(k);note('•','bad','Spike at 7:00:00',`${nf(s.peak)}/s against ${c}/s`);
+     a.say(`At 7:00 sharp, Inventory service gets ${Math.round(s.peak/c)} times what it can take. We only fetched ${N} items. Where is all this coming from?`)}}
+   if(k==='sync'){box('Booking sync');
+    row(570,'Items to fetch',N,'ok');row(625,'Partner API calls',nf(s.partner),'ok');
+    row(680,'Failed Inventory calls',nf(s.errs),s.errs?'bad':'ok');row(735,'Items fetched late',s.back?`up to ${nf(Math.min(s.N,s.back))}`:'none',s.back?'bad':'ok');
+    verdict(`${N} partner calls. We have handled 30,000 before.`);
+    if(!s.seen.has(k)&&s.partner){s.seen.add(k);note('✗','bad','Too many items?',`only ${N}; we handle 30,000`);
+     a.say(`Only ${N} partner calls. Failed calls get 3 tries, then the item goes back on the queue. Then who is flooding Inventory service?`)}}
+   if(k==='svc'){box('Inventory service');
+    row(570,'Calls in, worst second',`${nf(s.peak)}/s`,s.peak>c?'bad':'ok',Math.min(1,s.peak/(c*20)));
+    row(625,'Capacity',`${pods()} pod${pods()>1?'s':''} · ${nf(c)}/s${pods()*500>c?', capped by Postgres':''}`,pods()*500>c?'bad':'ok');
+    row(680,'Database connections',s.down?'40 of 40, all stuck':'14 of 40','ok');
+    row(735,'Customer bookings failing',`${Math.round(s.worstCust*100)}% at worst`,s.worstCust>.02?'bad':'ok');
+    verdict(s.peak>c?`${nf(s.peak)} calls in one second. All from our own sync.`:'Calm. Run the morning again.');
+    if(!s.seen.has(k)&&s.peak>c){s.seen.add(k);note('•','bad','Customers can’t book',`our sync sends ${nf(s.peak)}/s`);
+     a.say(`Our own sync is flooding it, and real customers can’t book. ${N} items. So how many calls?`)}}
+   if(k==='trace'){if(s.t<1){box('Trace');verdict('Nothing to trace yet. Wait for 7:00.');return}
+    box(`Trace · item 1842 · ${s.everDown?'3.4 s':'0.4 s'}`);
+    const L=470,W=730,ms=s.everDown?3400:400,sc=W/ms,bar=(t,d,cl,y)=>mk('rect',{x:L+t*sc,y:y-15,width:Math.max(3,d*sc),height:16,rx:3,class:cl},panel),
+     lbl=(t,y)=>{mk('text',{x:70,y,class:'pmono'},panel).textContent=t};
+    lbl('GET partner /items/1842',560);bar(0,280,'tb-db',560);
+    ['getStock','getSlots','updateStock','holdSlot'].forEach((nm,i)=>{const y=600+i*36,t0=300+i*8;lbl(`Inventory ${nm}`,y);
+     if(s.everDown){bar(t0,2000,'tb-net',y);bar(t0+3000,40,'tb-db',y)}else bar(t0,40,'tb-db',y)});
+    lbl(`… ${CALLS-4} more Inventory reads and writes`,744);
+    verdict(`One item makes ${CALLS} Inventory calls. ${N} × ${CALLS} = ${nf(s.N*CALLS)}.`);
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok',`Each item makes ${CALLS} calls`,`${N} × ${CALLS} = ${nf(s.N*CALLS)}`);
+     a.say(`Each item fans out into ${CALLS} Inventory calls: ${nf(s.N*CALLS)} in total. Spread over a few minutes that is fine. Why did they all land in one second?`)}}
+   if(k==='code'){box('Scheduler (another service) → queue → BookingSync.java');
+    const L=[['@Scheduled(cron = "0 0 7 * * *")'.padEnd(40)+'// partner opens at 7:00',''],['void enqueue() {',''],
+     o.jitter?['  items.forEach(i -> queue.send(i, randomDelay(5 min)));','ok']:['  items.forEach(queue::send);'.padEnd(40)+`// all ${N} at once`,'bad'],['}',''],
+     ['@QueueListener(value = "partner-items",',''],['  concurrency = "200")'.padEnd(40)+(o.limit?'// 200 threads':'// 200 threads, as fast as they can'),o.limit?'':'bad'],['void on(ItemRef ref) {',''],
+     ...(o.limit?[['  limiter.acquire(12);'.padEnd(40)+'// 300 calls a second','ok']]:[]),
+     ['  Item i = partner.fetch(ref.id());'.padEnd(40)+'// 1 partner call',''],
+     ['  inventory.sync(i);'.padEnd(40)+`// ${CALLS} calls in parallel`,o.jitter||o.limit?'':'bad'],['}','']];
+    L.forEach(([t,cl],i)=>codeLine(545+i*26,t,cl));
+    verdict(o.jitter||o.limit?'The work is spread out now.':'Every item lands at 7:00:00, and the sync takes them all at once.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','All at 7:00:00 sharp','the queue drains as fast as it fills');
+     a.say(`All ${N} items land on the queue at 7:00, and 200 listener threads drain it as fast as they can: ${CALLS} Inventory calls each, in parallel. How would you fix it?`)}}};
+  const label=()=>[...Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]),...(pods()>1?[`${pods()} pods`]:[])].join(' + ');
+  const rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same morning, with the fix. Watch 7:00.')};
+  s.toggled=k=>rerun(o[k]?label():null);
+  s.slid=k=>rerun(k==='pods'&&pods()>1?label():null);
+  s.tick=()=>{const t=s.t,c=cap(),last=s.bins[s.bins.length-1],N=nf(s.N);
+   clockT.textContent=hms(t);
+   sync.sub(t<0?'queue empty until 7:00':`${nf(s.fetched)} of ${N} fetched`);
+   tp.sub(t<0?'opens at 7:00':'open until 12:00');
+   svc.sub(s.down?'not responding':s.sat?'timing out':'healthy');svc.state('hot',s.sat);
+   db.sub(s.down?'out of connections':'');db.state('hot',s.down);
+   app.sub(s.down||s.sat?'bookings failing':'bookings ok');
+   const lv=last&&last.t>=0?last.v:0;
+   a.stat('in','Calls into Inventory service, last second',t<1?'…':`${nf(lv)}/s of ${c}/s`,lv>c?'bad':'ok');
+   a.stat('cust','Customer bookings failing, last second',t<1?'…':`${Math.round((last?last.cf:0)*100)}%`,last&&last.cf>.02?'bad':'ok');
+   a.stat('items','Items fetched',`${nf(s.fetched)} of ${N}`,s.finished!=null?'ok':'');
+   a.stat('err','Failed Inventory calls',nf(s.errs),s.errs?'warn':'ok');
+   a.stat('late','Items fetched late (failed 3 tries)',s.back?`up to ${nf(Math.min(s.N,s.back))}`:'none',s.back?'bad':'ok');
+   if(t<0)a.status('Partner window opens at 7:00','');
+   else if(s.down)a.status('Inventory service is not responding','bad');
+   else if(s.sat)a.status('Calls are timing out','warn');
+   else if(s.finished!=null)a.status(`All ${N} items fetched by ${hms(s.finished)}`,'ok');
+   else a.status('Fetching','ok')};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what could go wrong at 7:00?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ onSlide(k,a){a.s.slid(k)},
+ frame(a){a.s.tick()}},
+
+{key:'stale-access',under:'herd',seg:'Segment 2 · A true story',tab:'Stale access',title:'Three caches, one wrong answer',
+ say:'At 09:02 an admin removes dealer C from a user. The user still sees dealer C. Later, dealer pages start failing, and support says “log out and log in”. What would you check first?',
+ foot:'An illustration of a true story: the three caches and the missing invalidation are real; names, lifetimes and timings are the model. 1 s on screen is 20 s. Dashed boxes are caches. Red dots: a dealer page the user should not see. Amber: a failed page.',
+ groups:[
+  {title:'Run it',items:[{k:'chg',key:'M',label:'Admin changes dealer C access',fn(a){a.s.change()}}]},
+  {title:'Investigate',items:[
+   {k:'db',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
+   {k:'usr',key:'U',label:'Check User service',fn(a){a.s.look('usr')}},
+   {k:'ours',key:'S',label:'Check our service',fn(a){a.s.look('ours')}},
+   {k:'br',key:'B',label:'Check the browser',fn(a){a.s.look('br')}},
+   {k:'trace',key:'T',label:'Trace a dealer C page',fn(a){a.s.look('trace')}},
+   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'short',key:'L',label:'Shorter TTLs everywhere (1 min)',toggle:1},
+   {k:'flush',key:'K',label:'Flush our cache by hand',toggle:1},
+   {k:'logout',key:'G',label:'Tell users to log out and in',toggle:1},
+   {k:'heal',key:'H',label:'Browser refetches access on a 403',toggle:1},
+   {k:'evt',key:'E',label:'AccessChanged event: every cache evicts',toggle:1},
+   {k:'only',key:'O',label:'Only the owner caches; others use ETags',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),SC=20,CHG=6000,VERDICT_AT=CHG+33000;
+  const hm=x=>{x=Math.floor(x);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
+  const left=x=>`${Math.floor(x/60)}:${String(Math.floor(x%60)).padStart(2,'0')} left`;
+  const clockT=a.text(640,92,'','watch');clockT.setAttribute('text-anchor','middle');
+  a.node('br',200,210,'Browser',{kind:'person'});
+  a.node('ours',470,210,'Dealer portal',{w:250,sub:'our service'});
+  a.node('usr',820,210,'User service',{w:250,sub:'another team'});
+  a.node('db',1120,210,'Postgres',{kind:'db',w:200,h:130,sub:''});
+  [['bc',200,'local cache'],['oc',470,'portal cache'],['uc',820,'user cache']].forEach(([k,x,l])=>a.node(k,x,390,l,{kind:'cache',w:250,h:80,sub:''}));
+  a.edge('br','ours');a.edge('ours','usr');a.edge('usr','db');a.edge('br','bc',{dashed:1});a.edge('ours','oc',{dashed:1});a.edge('usr','uc',{dashed:1});
+  /* lifetimes, in simulated seconds: the owner's cache, ours, the browser's */
+  const T=()=>o.short?{u:60,s:60,b:60}:{u:300,s:600,b:Infinity};
+  const sim=()=>9*3600+(a.clock()-s.c0)/1000*SC,fresh=c=>c&&sim()<c.exp,same=(x,y)=>x.join()===y.join();
+  const userGet=h=>{h.push('usr');if(fresh(s.uc)){h.push('uc');return s.uc.val}h.push('db');const n=sim();s.uc={val:[...s.db],at:n,exp:n+T().u};return s.uc.val};
+  const oursGet=h=>{if(o.only)return userGet(h);if(fresh(s.oc)){h.push('oc');return s.oc.val}const v=userGet(h),n=sim();s.oc={val:v,at:n,exp:n+T().s};return v};
+  const anim=(h,cls)=>{let d=0;const go=(f,t,c='req')=>{a.send(f,t,{cls:c,r:7,dur:280,delay:d});d+=280};
+   if(h.includes('bc'))go('br','bc','cut');go('br','ours');if(h.includes('oc'))go('ours','oc','cut');
+   if(h.includes('usr')){go('ours','usr');if(h.includes('uc'))go('usr','uc','cut');if(h.includes('db'))go('usr','db');go('usr','ours','ok')}
+   go('ours','br',cls);return d};
+  s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,c0:a.clock(),db:['A','B','C'],i:0,leak:0,err:0,lastLeak:-1e9,lastErr:-1e9,changed:null,removed:true,staleFor:0,lastTick:a.clock()});
+   const n=sim();s.uc={val:['A','B','C'],at:n-60,exp:n-60+T().u};
+   s.oc=o.only?null:{val:['A','B','C'],at:n-120,exp:n-120+T().s};
+   s.bc=o.only?null:{val:['A','B','C'],at:n-1200,exp:n-1200+T().b};
+   a.at(CHG,()=>{if(g===s.gen&&!s.changed)s.change()})};
+  s.change=()=>{const g=s.gen,had=s.db.includes('C');s.db=had?['A','B']:['A','B','C'];s.changed=sim();s.removed=had;s.uc=null;
+   a.pop('db',had?'dealer C removed':'dealer C given back',had?'bad':'ok');a.pop('uc','cleared on change','ok');
+   if(o.evt){s.oc=null;s.bc=null;a.at(400,()=>{a.pop('oc','AccessChanged: evicted','ok');a.pop('bc','AccessChanged: evicted','ok')})}
+   if(o.flush)a.at(3000,()=>{if(g===s.gen){s.oc=null;a.pop('oc','flushed by hand','warn')}});
+   if(o.logout)a.at(6000,()=>{if(g===s.gen){s.bc=null;a.pop('br','logged out and in','warn')}})};
+  /* every 1.5 s the user opens one of their dealers, in turn */
+  s.page=()=>{const h=[];let list;
+   if(!o.only&&fresh(s.bc)){h.push('bc');list=s.bc.val}else{list=oursGet(h);if(!o.only){const n=sim();s.bc={val:list,at:n,exp:n+T().b}}}
+   const d=list[s.i++%list.length],acc=oursGet(h);let cls='ok',msg=`dealer ${d}`;
+   if(acc.includes(d)){if(!s.db.includes(d)){s.leak++;s.lastLeak=a.clock();cls='bad';msg=`${d}: no access!`}}
+   else{s.err++;s.lastErr=a.clock();cls='retry';msg=`${d}: 403`;if(o.heal){s.bc=null;msg+=', refetch'}}
+   const t=anim(h,cls);a.at(t,()=>a.pop('br',msg,cls==='ok'?'ok':cls==='bad'?'bad':'warn'))};
+  a.every(1500,()=>s.page());
+  const lbl=(y,t,cls='pmono')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
+  s.look=k=>{s.panelKind=k;const ch=s.changed!=null;
+   if(k==='db'){box('Postgres · user 1042');row(570,'Dealer access',s.db.join(', '),'ok');row(625,'Last change',ch?`${hm(s.changed)}, dealer C ${s.removed?'removed':'given back'}`:'none yet','ok');
+    verdict('The database is right.');
+    if(ch&&!s.seen.has(k)){s.seen.add(k);note('✗','bad','Wrong data in the database?',`it says ${s.db.join(', ')}`);a.say(`The database says ${s.db.join(', ')}. So where does the old answer come from?`)}}
+   if(k==='usr'){box('User service · another team');row(570,'Its cache for user 1042',fresh(s.uc)?s.uc.val.join(', '):'empty','ok');
+    row(625,'When access changes','clears its own cache','ok');row(680,'Tells its callers',o.evt?'yes: AccessChanged':'no',o.evt?'ok':'bad');
+    verdict(o.evt?'The owner is right, and it tells everyone.':'The owner is right. It cleared its cache and told nobody.');
+    if(ch&&!s.seen.has(k)){s.seen.add(k);note('✗','bad','User service wrong?','it clears its cache on change');a.say('The owner is right: it cleared its cache. Who else is holding a copy?')}}
+   if(k==='ours'){box('Dealer portal · our service');
+    if(o.only){row(570,'Our cache','none: asks the owner with an ETag','ok');verdict('No copy to go stale.');return}
+    const c=fresh(s.oc)?s.oc:null,stale=c&&!same(c.val,s.db);
+    row(570,'Our cache for user 1042',c?c.val.join(', '):'empty',stale?'bad':'ok');row(625,'Cached at',c?hm(c.at):'–','ok');row(680,'Expires at',c?hm(c.exp):'–','ok');
+    row(735,'Hears about changes',o.evt?'yes: AccessChanged':'no',o.evt?'ok':'bad');
+    verdict(stale?`Still says ${c.val.join(', ')} until ${hm(c.exp)}. Nobody told us.`:'Our copy matches the database.');
+    if(stale&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Our cache is stale',`${c.val.join(', ')} until ${hm(c.exp)}`);a.say(`We cached the answer for ${T().s/60} minutes and never heard about the change. Is ours the only copy?`)}}
+   if(k==='br'){box('Browser · localStorage');
+    if(o.only){row(570,'Dealer list','none: asks with an ETag','ok');verdict('No copy to go stale.');return}
+    const c=fresh(s.bc)?s.bc:null,stale=c&&!same(c.val,s.db);
+    row(570,'dealers',c?c.val.join(', '):'empty',stale?'bad':'ok');row(625,'Cached at',c?hm(c.at):'–','ok');row(680,'Expires',c?(c.exp===Infinity?'at logout':hm(c.exp)):'–','ok');
+    verdict(stale?'The browser still lists the old dealers. “Log out and log in” clears it.':'The browser’s copy matches.');
+    if(stale&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Browser cache is stale',c.exp===Infinity?`${c.val.join(', ')} until logout`:`${c.val.join(', ')} until ${hm(c.exp)}`);
+     a.say('The browser keeps its own copy until logout. That is why support says “log out and log in”. How many copies of this answer exist?')}}
+   if(k==='trace'){box('Trace · GET /dealers/C/orders');
+    const bOld=!o.only&&fresh(s.bc),oOld=!o.only&&fresh(s.oc),inB=bOld?s.bc.val.includes('C'):s.db.includes('C'),inO=oOld?s.oc.val.includes('C'):s.db.includes('C'),ok=s.db.includes('C');
+    lbl(575,`1  browser · dealer list from ${bOld?'localStorage: '+s.bc.val.join(', '):'the server'}`);
+    lbl(615,`2  Dealer portal · access check from ${oOld?'its cache: '+s.oc.val.join(', '):'User service'}`);
+    lbl(655,`3  User service and Postgres · ${bOld&&oOld?'never asked':'asked'}`);
+    lbl(695,`4  result · ${!inB?'the page never asks for C':inO?(ok?'200, dealer C (correct)':'200, dealer C shown without access'):'403: the browser asked for a dealer it lost'}`);
+    verdict(inB&&inO&&!ok?'Two caches answered. The owner was never asked.':inB&&!inO?'The server is right now, the browser is not: errors.':'Every layer agrees.');
+    if(ch&&inB&&!ok&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','The owner is never asked',inO?'two caches answer for it':'the browser asks for a lost dealer')}}
+   if(k==='code'){box('Three caches, three teams');
+    [['// User service (another team)',''],['@Cacheable("dealerAccess")'.padEnd(42)+'// 5 min, cleared on change',''],
+     ['// Dealer portal (us)',''],o.only?['// no cache: If-None-Match, a 304 is cheap','ok']:[('@Cacheable("portalDealers")'.padEnd(42)+(o.evt?'// evicted on AccessChanged':'// 10 min, never told')),o.evt?'ok':'bad'],
+     ['// Browser',''],o.only?['fetch(url, { cache: "no-cache" })'.padEnd(42)+'// revalidates with the ETag','ok']:["localStorage.setItem('dealers', json)".padEnd(42)+(o.evt?'// cleared on AccessChanged':'// until logout'),o.evt?'ok':'bad']]
+     .forEach(([t,c],i)=>{mk('text',{x:70,y:565+i*40,class:'code '+c},panel).textContent=t});
+    verdict(o.only||o.evt?'One answer, kept right by its owner.':'Stale for up to 10 min + until logout: the lifetimes add up.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Three caches, stacked','stale up to 10 min + until logout');
+     a.say('Three teams, three caches, one invalidation. The worst case is the sum of every lifetime. How would you fix it?')}}};
+  const FIX={short:'Shorter TTLs',flush:'Flush by hand',logout:'Log out and in',heal:'Refetch on 403',evt:'AccessChanged',only:'Owner-only cache'};
+  const label=()=>Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]).join(' + ');
+  s.toggled=k=>{s.run();const l=o[k]?label():null;s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same morning, with the fix. Watch 09:02.')};
+  s.tick=()=>{const now=a.clock(),n=sim();clockT.textContent=hm(n);nodes.db.sub(s.db.join(', '));
+   [['bc',s.bc],['oc',s.oc],['uc',s.uc]].forEach(([k,c])=>{const nd=nodes[k];
+    if(o.only&&k!=='uc'){nd.sub('no copy · ETag');nd.state('hot',false);return}
+    if(!fresh(c)){nd.sub('empty');nd.state('hot',false);return}
+    nd.sub(`${c.val.join(', ')} · ${c.exp===Infinity?'until logout':left(c.exp-n)}`);nd.state('hot',!same(c.val,s.db))});
+   a.stat('db','Dealers in the database',s.db.join(', '),'ok');
+   const shown=!o.only&&fresh(s.bc)?s.bc.val:null;
+   a.stat('shown','Dealers the browser lists',shown?shown.join(', '):'asks the server',shown&&!same(shown,s.db)?'bad':'ok');
+   a.stat('leak','Pages shown without access',String(s.leak),s.leak?'bad':'ok');
+   a.stat('err','Dealer pages failing',String(s.err),s.err?'warn':'ok');
+   a.stat('up','Stale for up to',o.only||o.evt?'about a second':o.short?'1 min + 1 min':'10 min + until logout',o.only||o.evt?'ok':'bad');
+   /* judge by how long any copy disagreed with the database, not by which pages happened to load */
+   const off=c=>!o.only&&fresh(c)&&!same(c.val,s.db),oOff=off(s.oc),bOff=off(s.bc);
+   if(s.changed!=null&&(oOff||bOff))s.staleFor+=(now-s.lastTick)/1000*SC;s.lastTick=now;
+   if(now-s.lastLeak<2500)a.status('Showing a dealer this user lost','bad');
+   else if(now-s.lastErr<2500)a.status('Dealer pages failing: the browser asks for a dealer it lost','warn');
+   else if(s.changed==null)a.status('User has dealers A, B, C','');
+   else if(oOff)a.status('Our cache still has the old dealer list','bad');
+   else if(bOff)a.status('The browser still has the old dealer list','warn');
+   else a.status(`Correct: dealers ${s.db.join(', ')}`,'ok');
+   const p=s.pending;if(p&&p.gen===s.gen&&now-s.c0>=VERDICT_AT){s.pending=null;
+    const right=c=>o.only||!fresh(c)||same(c.val,s.db),fine=right(s.bc)&&right(s.oc);
+    const[m,t]=s.staleFor<5?['✓','ok']:fine?['~','warn']:['✗','bad'],mins=s.staleFor<60?`${Math.round(s.staleFor)} s`:`${(s.staleFor/60).toFixed(1)} min`;
+    note(m,t,p.l,fine?`stale for ${mins} · ${s.leak} shown, ${s.err} failed`:`still stale · ${s.leak} shown, ${s.err} failed`)}};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
+
+{key:'crawlers',under:'herd',seg:'Segment 2 · A true story',tab:'Crawlers',title:'10,000 stores, one pricing service',
+ say:'10,000 dealer websites. Every car’s price is built from stacked deals: OEM, federal, Quebec, city, dealer, seasonal, “first 10 buyers”. Shoppers filter by body type, colour, price and features. At 14:00 the crawlers arrive, on every store at once. What would you check first?',
+ foot:'An illustration of a true story: the crawlers, the stacked deals and the struggling pricing service are real; the CDN fixes were proposed, never shipped. Numbers are the model. 2× speed. Purple dots: crawlers. Blue: shoppers. Red: failed.',
+ groups:[
+  {title:'Run it',items:[{k:'run',key:'M',label:'Run the afternoon again',fn(a){a.s.rerun(null)}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'logs',key:'L',label:'Read the access logs',fn(a){a.s.look('logs')}},
+   {k:'svc',key:'D',label:'Check the pricing service',fn(a){a.s.look('svc')}},
+   {k:'cache',key:'H',label:'Check the cache',fn(a){a.s.look('cache')}},
+   {k:'trace',key:'T',label:'Trace one request',fn(a){a.s.look('trace')}},
+   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'block',key:'B',label:'Block crawler IPs',toggle:1},
+   {k:'pods',key:'P',label:'Autoscale pods (up to 20)',toggle:1},
+   {k:'bigc',key:'K',label:'A bigger cache',toggle:1},
+   {k:'cdn',key:'N',label:'Prebuild prices, publish to the CDN',toggle:1},
+   {k:'es',key:'E',label:'A search node per store',toggle:1},
+   {k:'json',key:'J',label:'Filter in the browser',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),DT=.1,POD=300,HUM=150,VERDICT_AT=90,MAXP=20;
+  const nf=n=>Math.round(n).toLocaleString('en-CA'),pc=x=>`${Math.round(x*100)}%`;
+  const hms=t=>{const x=Math.floor(14*3600+t);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
+  const clockT=a.text(790,80,'','watch');clockT.setAttribute('text-anchor','middle');
+  const bots=a.node('bots',150,110,'Crawlers',{kind:'person'}),users=a.node('users',150,320,'Shoppers',{kind:'person'});
+  const site=a.node('site',450,220,'Dealer sites',{w:250,sub:''});
+  const price=a.node('price',790,220,'Pricing service',{w:290,sub:''});
+  const db=a.node('db',1110,130,'Postgres',{kind:'db',w:200,h:120,sub:'cars + deals'});
+  const es=a.node('es',1110,350,'Search nodes',{w:220,h:96,sub:'one per store'});
+  a.edge('bots','site');a.edge('users','site');a.edge('site','price');a.edge('price','db');const esE=a.edge('site','es',{dashed:1});
+  const FIX={block:'Block IPs',pods:'Autoscale',bigc:'Bigger cache',cdn:'CDN',es:'Search node per store',json:'Browser filters'};
+  /* crawler waves: start, end and peak requests a second, repeating every 130 s */
+  const WAVES=[[6,26,4200],[34,54,6000],[60,78,3600],[84,104,5400],[110,128,4800]];
+  const wave=t=>{if(t<6)return{r:0,ph:-1};const T=6+(t-6)%130,w=WAVES.find(([x,y])=>T>=x&&T<y);if(!w)return{r:120,ph:-1};
+   const[x,y,pk]=w;return{r:pk*Math.min(1,(T-x)/2,(y-T)/2)*(1+.12*Math.sin(t*2.3)),ph:T-x}};
+  const CH={bq:['bots','site','evt',200],hq:['users','site','req',12],miss:['site','price','req',200],dbq:['price','db','req',200],esq:['site','es','req',200],
+   hok:['site','users','ok',12],hbad:['site','users','bad',12],bok:['site','bots','ok',300],bbad:['site','bots','bad',300],reb:['price','site','ok',10]};
+  const acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
+  const emit=()=>{for(const k in acc){const[f,to,cls,per]=CH[k],n=Math.min(14,Math.ceil(acc[k]/per));
+   for(let i=0;i<n;i++)a.send(f,to,{cls,r:5,spread:24,dur:480,delay:i*14});delete acc[k]}};
+  s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,pods:2,pend:[],calm:0,blk:false,b:0,h:HUM,load:0,fail:0,hf:0,
+   bins:[],bin:{load:0,in:0,hf:0,h:0,n:0},hTot:0,hFail:0,peak:0,maxPods:2,stopped:false,n:0,oem:false})};
+  const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;
+   const w=wave(t);let b=w.r;
+   /* blocking: detection takes 3 s, then the IPs rotate after 4 s */
+   const blk=o.block&&w.ph>=0&&w.ph%7>=3;
+   if(blk!==s.blk){if(o.block&&w.ph>=0)a.pop('bots',blk?`${nf(600+w.ph*137%900)} IPs blocked`:'back on new IPs',blk?'ok':'warn');s.blk=blk}
+   if(blk)b*=.1;
+   const h=HUM*(1+.1*Math.sin(t*.7)),hb=o.block&&t>=6?h*.04:0,hs=h-hb;
+   const hitHP=o.bigc?.5:.4,hitHF=o.bigc?.3:.2,hitB=o.bigc?.06:.03;
+   /* cost on the pricing service, per request that misses the cache: a page builds prices; a filter does too, unless prices are prebuilt */
+   const pageC=o.cdn?0:1,filtC=o.es?0:o.json?(o.cdn?0:1):o.cdn?.25:1;
+   const pre=o.cdn||o.es||o.json;
+   if(pre&&t>=40&&!s.oem){s.oem=true;a.pop('price','OEM rebate: 3,000 stores, 50 a second','warn')}
+   const reb=pre?30+(t>=40&&t<100?50:0):0;
+   const hNeed=hs*.5*(1-hitHP)*(pageC?1:0)+hs*.5*(1-hitHF)*(filtC?1:0);
+   const load=hs*.5*(1-hitHP)*pageC+hs*.5*(1-hitHF)*filtC+b*.5*(1-hitB)*pageC+b*.5*(1-hitB)*filtC+reb;
+   const cap=s.pods*POD,fail=load>cap?1-cap/load:0,hfail=hNeed*fail+hb;
+   Object.assign(s,{b,h,load,fail,hf:hfail/h});
+   /* autoscaling: a new pod is ready 6 s after it is asked for */
+   if(o.pods&&Math.floor(t+1e-9)>Math.floor(t-DT+1e-9)){s.pend=s.pend.filter(p=>{if(p<=t){s.pods++;return false}return true});
+    const want=Math.max(2,Math.min(MAXP,Math.ceil(load/POD/.8)));
+    if(want>s.pods+s.pend.length)for(let i=0;i<Math.min(4,want-s.pods-s.pend.length);i++)s.pend.push(t+6);
+    if(want<s.pods-1){if(++s.calm>=8&&s.pods>2)s.pods--}else s.calm=0;
+    s.maxPods=Math.max(s.maxPods,s.pods)}
+   put('bq',b);put('hq',hs);put('miss',load-reb);put('dbq',load);if(o.es)put('esq',(b+hs)*.5);
+   put('hok',h-hfail);put('hbad',hfail);const bNeed=b*.5*(1-hitB)*((pageC?1:0)+(filtC?1:0));put('bok',b-bNeed*fail);put('bbad',bNeed*fail);put('reb',reb);
+   const bn=s.bin;bn.load+=load*DT;bn.in+=(b+h)*DT;bn.hf+=hfail*DT;bn.h+=h*DT;bn.cap=cap;
+   if(t>=6&&t<=VERDICT_AT){s.hTot+=h*DT;s.hFail+=hfail*DT;s.peak=Math.max(s.peak,load)}
+   if(Math.floor(t+1e-9)>Math.floor(t-DT+1e-9)){s.bins.push({t:Math.floor(t-DT+1e-9),load:bn.load,in:bn.in,cap:bn.cap,hf:bn.h?bn.hf/bn.h:0});s.bin={load:0,in:0,hf:0,h:0};if(s.panelKind==='dash')drawDash()}
+   const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;const f=s.hFail/s.hTot;
+    const costly=o.es?'10,000 search nodes':o.pods&&s.maxPods>4?`${s.maxPods} pods at peak`:null;
+    const[m,tone]=f<.01?(costly?['~','warn']:['✓','ok']):f<.12?['~','warn']:['✗','bad'];
+    note(m,tone,p.l,`${pc(f)} failed · `+(costly||`pricing peak ${nf(s.peak)}/s`))}
+   if(t>VERDICT_AT+40)s.stopped=true;
+   if(++s.n%4===0)emit()};
+  a.every(50,step);
+  const drawDash=()=>{box('Dashboard · pricing service, requests a second');
+   const X0=170,X1=1200,Y0=840,Y1=560,T1=Math.max(100,s.t),toX=t=>X0+t/T1*(X1-X0);
+   const raw=Math.max(800,...s.bins.map(b=>b.load))*1.1,mag=10**Math.floor(Math.log10(raw/2)),top=Math.ceil(raw/2/mag)*mag*2,toY=v=>Y0-v/top*(Y0-Y1);
+   [0,top/2,top].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=nf(v)});
+   if(s.bins.length){mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.cap)}`).join(' '),class:'cap',fill:'none'},panel);
+    const lb=s.bins[s.bins.length-1];mk('text',{x:X1,y:toY(lb.cap)-10,class:'axis'},panel).textContent=`capacity ${nf(lb.cap)}/s`}
+   [0,30,60,90].forEach(t=>{if(t<=T1)mk('text',{x:toX(t)+28,y:Y0+28,class:'axis'},panel).textContent=hms(t).slice(0,5)});
+   mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.load)}`).join(' '),class:'line-off'},panel)};
+  const lbl=(y,t,cls='pmono')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
+  const bar=(y,ms,max)=>mk('rect',{x:820,y:y-15,width:Math.max(3,ms/max*360),height:16,rx:3,class:'tb-db'},panel);
+  const HOSTS=['maple-ford','rive-sud-toyota','laval-honda','gatineau-ram','mtl-kia','sherbrooke-gm','quebec-hyundai','levis-mazda'];
+  const PATHS=['/cars?body=truck&color=red&max=40000','/cars?body=sedan&sort=price','/cars?body=semi&year=2024','/cars?color=white&awd=1','/cars?max=25000&km=50000','/cars/8841'];
+  const UAS=['Chrome/131','Chrome/130','Safari/17.6','GPTBot/1.2','Chrome/131','Firefox/133'];
+  s.look=k=>{s.panelKind=k;const crawl=s.t>=6;
+   if(k==='dash'){drawDash();
+    if(!s.seen.has(k)&&s.peak>s.pods*POD){s.seen.add(k);note('•','bad','Spikes, not a slow climb',`peak ${nf(s.peak)}/s against ${nf(2*POD)}/s`);
+     a.say(`Pricing gets ${Math.round(s.peak/(2*POD))} times what it can take, in waves. Nothing was deployed. Who is sending this?`)}}
+   if(k==='logs'){box('Access log · last few requests');
+    if(!crawl){lbl(580,'Only shoppers so far.');verdict('Quiet. Wait for 14:00.');return}
+    for(let i=0;i<7;i++){const n=(s.n*7+i*13)%97,ip=`${['203.0.113','198.51.100','192.0.2'][n%3]}.${(n*37)%250+2}`;
+     lbl(565+i*36,`${hms(s.t).slice(0,8)}  ${HOSTS[(n+i)%HOSTS.length].padEnd(16)} ${PATHS[(n+2*i)%PATHS.length].padEnd(40)} ${ip.padEnd(16)} ${UAS[(n+i)%UAS.length]}`,'logq')}
+    verdict(`${nf(s.b+s.h)} requests a second, every store, thousands of IPs. Most say they are Chrome.`);
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Crawlers, not shoppers','every store, thousands of IPs');
+     a.say('Crawlers walking every store and every filter, from thousands of IPs that look like browsers. Can we just block them?')}}
+   if(k==='svc'){box(`Pricing service · ${s.pods} pod${s.pods>1?'s':''}`);
+    row(570,'Requests that build prices',`${nf(s.load)}/s`,s.fail?'bad':'ok',Math.min(1,s.load/6000));
+    row(625,'Capacity',`${s.pods} × ${POD} = ${nf(s.pods*POD)}/s`,'ok');
+    row(680,'CPU',s.fail?'100%, every pod':`${Math.round(Math.min(1,s.load/(s.pods*POD))*100)}%`,s.fail?'bad':'ok');
+    row(735,'Shopper requests failing',pc(s.hf),s.hf>.01?'bad':'ok');
+    verdict(s.fail?`Overloaded: ${nf(s.load)} price builds a second.`:'Keeping up.');
+    if(s.fail&&!s.seen.has(k)){s.seen.add(k);note('•','bad','Pricing at 100% CPU',`${nf(s.load)}/s against ${nf(s.pods*POD)}/s`);
+     a.say('Every pod is at 100% CPU, building prices. Don’t we cache those?')}}
+   if(k==='cache'){box('Price cache');
+    row(570,'Hit rate, shoppers',o.bigc?'45%':'30%','ok');row(625,'Hit rate, crawlers',o.bigc?'6%':'3%','bad');
+    row(680,'Possible keys','10,000 stores × ~5,000 filters','bad');row(735,'Cache holds',o.bigc?'4 million keys':'2 million keys','ok');
+    verdict('Crawlers walk the long tail: almost every request is a new key.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','The cache can’t help','3% hit rate: 50 million keys');
+     a.say('Shoppers repeat some popular pages. Crawlers ask for everything once: 50 million possible keys. What does one miss cost?')}}
+   if(k==='trace'){box('Trace · GET /stores/4821/cars?body=truck&color=red · 40 cars');
+    const L=[['Postgres: 40 red trucks',18],['OEM rebates × 40',120],['Federal rebate × 40',50],['Quebec rebate × 40',60],['City incentive × 40',35],['Dealer specials × 40',90],['Seasonal offers × 40',45],['First 10 buyers: live count',70]];
+    L.forEach(([t,ms],i)=>{lbl(560+i*31,`${t.padEnd(32)}${String(ms).padStart(4)} ms`);bar(560+i*31-1,ms,120)});
+    verdict(o.cdn||o.es||o.json?'Now built once, when a deal changes, not on every read.':'About 0.5 s of CPU per request. The deals change a few times a day.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Every read rebuilds prices','7 deal layers × 40 cars');
+     a.say('Half a second of CPU to rebuild prices that change a few times a day, for every crawler request. How would you fix it?')}}
+   if(k==='code'){box('PricingController.java');
+    const L=o.cdn||o.es?[['@EventListener'.padEnd(46)+'// a deal, rebate or car changed','ok'],['void onDealChanged(DealChanged e) {',''],
+      ['  for (long id : e.stores())',''],['    cdn.put("/stores/"+id+"/cars.json", prices.build(id));','ok'],
+      o.es?['    searchNode(id).index(prices.build(id));'.padEnd(46)+'// one node per store','warn']:['',''],['}',''],
+      [o.json?'// filters: in the browser, from cars.json':o.es?'// filters: the store’s own search node':'// filters: still query the pricing service',o.json||o.es?'ok':'bad']]
+     :[['@GetMapping("/stores/{id}/cars")',''],['List<Car> cars(@PathVariable long id, Filters f) {',''],
+      ['  List<Car> cars = repo.find(id, f);'.padEnd(46)+'// filter in Postgres',''],
+      ['  // 7 deal layers, rebuilt on every request','bad'],['  cars.forEach(c -> c.setPrice(deals.apply(c, id)));','bad'],['  return cars;',''],['}','']];
+    L.filter(([t])=>t).forEach(([t,c],i)=>{mk('text',{x:70,y:560+i*38,class:'code '+c},panel).textContent=t});
+    verdict(o.cdn||o.es?'Work on change: once per deal change, not once per read.':'Work on read: the price is rebuilt every time anyone looks.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Work on read, not on change','prices change a few times a day');
+     a.say('The prices change a few times a day; the pages are read millions of times. Where should the work happen?')}}};
+  const label=()=>Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]).join(' + ');
+  s.rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same afternoon, with the fix. Watch 14:00.')};
+  s.toggled=k=>s.rerun(o[k]?label():null);
+  s.tick=()=>{const t=s.t,cap=s.pods*POD;clockT.textContent=hms(t);
+   es.g.style.opacity=o.es?1:.25;esE.style.opacity=o.es?1:.25;
+   site.sub(o.cdn?'CDN · prebuilt prices':'10,000 stores');
+   price.sub(`${nf(s.load)}/s of ${nf(cap)}/s`);price.state('hot',s.fail>0);
+   bots.sub(t<6?'not yet':`${nf(s.b)}/s`);users.sub(`${nf(s.h)}/s`);
+   a.stat('in','Requests to the stores',`${nf(s.b+s.h)}/s`,'');
+   a.stat('back','Pricing service load',`${nf(s.load)}/s of ${nf(cap)}/s`,s.fail?'bad':'ok');
+   a.stat('pods','Pricing pods',String(s.pods)+(s.pend.length?` (+${s.pend.length} starting)`:''),s.pods>4?'warn':'');
+   a.stat('fail','Shopper requests failing',pc(s.hf),s.hf>.01?'bad':'ok');
+   a.stat('nodes','Search nodes to run',o.es?'10,000':'none',o.es?'warn':'ok');
+   if(t<6)a.status('A normal afternoon: shoppers only','');
+   else if(s.fail&&o.block&&!s.blk&&s.b>200)a.status('Crawlers back on new IPs: shoppers get errors','bad');
+   else if(s.fail)a.status('Pricing service overloaded: shoppers get errors','bad');
+   else if(o.block&&s.hf>.01)a.status('Some real shoppers are blocked','warn');
+   else if(s.b>200)a.status('Crawlers everywhere, shoppers fine','ok');
+   else a.status('Between crawler waves','')};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
+
+{key:'fan-out',seg:'Segment 3',tab:'Fan-out',title:'The page nobody owns',
+ say:'Customers say the order page is slow. It renders 100 sections, each from one of 12 services, and every team says their service is fine. Who is right?',
+ foot:'Simulated. 12 services, each fast 99% of the time (about 100 ms) and slow 1% of the time (2.6 s). Red dots are slow calls.',
+ sliders:[{k:'calls',label:'Calls per page',min:10,max:200,step:10,def:100}],
+ groups:[
+  {title:'Run it',items:[{k:'more',key:'M',label:'Simulate 1,000 more pages',fn(a){a.s.more(1000)}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'svcs',key:'S',label:'Check the services',fn(a){a.s.look('svcs')}},
+   {k:'trace',key:'T',label:'Trace a slow page',fn(a){a.s.look('trace')}},
+   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'bigger',key:'U',label:'Bigger servers',toggle:1},
+   {k:'timeout',key:'O',label:'Time out slow calls (300 ms)',toggle:1},
+   {k:'lazy',key:'L',label:'Wait on 20 calls, load the rest later',toggle:1},
+   {k:'batch',key:'B',label:'One call per service (12)',toggle:1},
+   {k:'hedge',key:'H',label:'Hedge: send a backup after 150 ms',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{fmt,panel,note,box,row,verdict}=caseKit(a,s);
+  const names=['Menu','Prices','Promos','Cart','Users','Auth','Payments','Tax','Stock','Delivery','Ratings','Maps'];
+  const sup=n=>String(n).replace(/\d/g,d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d]),pct=x=>Math.round(x*1000)/10;
+  a.node('page',150,250,'Order page',{w:220,sub:''});
+  names.forEach((nm,i)=>{a.node('s'+i,470+(i%4)*200,110+Math.floor(i/4)*140,nm,{w:180,h:72});a.edge('page','s'+i)});
+  const nCalls=()=>o.batch?12:o.lazy?20:vals.calls;
+  const callMs=fast=>fast?rand(70,o.batch?180:140):rand(2400,2800);
+  const simPage=()=>{const calls=[];
+   for(let i=0;i<nCalls();i++){const sv=o.batch?i:i%12;let ms=callMs(Math.random()>=.01);
+    if(o.hedge&&ms>150)ms=Math.min(ms,150+callMs(Math.random()>=.01));
+    calls.push({sv,ms})}
+   let ms=Math.max(...calls.map(c=>c.ms))+20,partial=false;
+   if(o.timeout&&ms>320){ms=320;partial=true}
+   return{calls,ms,partial,slow:ms>1000}};
+  const reset=()=>{s.st={n:0,slow:0,partial:0,lat:[]};s.recent=[]};
+  const rec=p=>{const t=s.st;t.n++;if(p.slow)t.slow++;if(p.partial)t.partial++;t.lat.push(p.ms);if(t.lat.length>3000)t.lat.shift();
+   s.recent.push(p.ms);if(s.recent.length>120)s.recent.shift();if(p.calls.some(c=>c.ms>1000))s.lastSlow=p;
+   if(s.panelKind==='dash')drawDash()};
+  const median=()=>{const l=[...s.st.lat].sort((x,y)=>x-y);return l.length?l[Math.floor(l.length/2)]:0};
+  s.more=n=>{for(let i=0;i<n;i++)rec(simPage())};
+  reset();s.gen=0;
+  const round=()=>{const g=s.gen,p=simPage(),page=nodes.page;let pending=p.calls.length,done=false;
+   page.sub(`waiting on ${pending} calls`);a.status('Loading the order page','');
+   const complete=()=>{if(done||g!==s.gen)return;done=true;rec(p);
+    if(p.partial){page.sub('partial page');a.status('Timed out: showed the page without a section','warn')}
+    else if(p.slow){page.sub(`done in ${fmt(p.ms)}`);a.status('Slow page','bad')}
+    else{page.sub(`done in ${fmt(p.ms)}`);a.status('Fast page','ok')}
+    a.at(1000,()=>{if(g===s.gen)round()})};
+   if(p.partial)a.at(420+320,complete);
+   p.calls.forEach((c,i)=>{const sv='s'+c.sv,slow=c.ms>1000;
+    a.send('page',sv,{r:5,spread:22,dur:420,delay:Math.floor(i/12)*25,cb:()=>a.at(c.ms,()=>{if(g!==s.gen)return;
+     if(slow)a.pop(sv,fmt(c.ms),'bad');
+     a.send(sv,'page',{cls:slow?(done?'cut':'bad'):'ok',r:slow?11:5,spread:22,dur:420,cb:()=>{pending--;
+      if(!done){if(pending)page.sub(`waiting on ${pending} call${pending>1?'s':''}`);else complete()}}})})})})};
+  const drawDash=()=>{box('Dashboard · order page load time, last 120 pages');
+   const X0=150,X1=1200,Y0=840,Y1=560,MAX=3000,toY=v=>Y0-Math.min(v,MAX)/MAX*(Y0-Y1);
+   [0,1000,2000,3000].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=v?v/1000+' s':'0'});
+   s.recent.forEach((v,i)=>mk('circle',{cx:X0+(i+120-s.recent.length)*(X1-X0)/119,cy:toY(v),r:6,class:'p '+(v>1000?'bad':'ok')},panel))};
+  s.look=k=>{s.panelKind=k;const st=s.st,sl=st.n?st.slow/st.n:0;
+   if(k==='dash'){drawDash();
+    if(!s.seen.has(k)&&st.n>=5&&sl>.08){s.seen.add(k);note('•','bad',`${Math.round(sl*100)}% of pages are slow`,`${pct(sl)}% over 1 s, median ${fmt(median())}`);
+     a.say(`${pct(sl)}% of order pages take over a second. Which service is slow?`)}}
+   if(k==='svcs'){box('Services · last hour');
+    const cols=[[0,'service'],[150,'median'],[270,'99% under'],[410,'SLO']];
+    [0,580].forEach(x0=>cols.forEach(([dx,t])=>{mk('text',{x:70+x0+dx,y:560,class:'pmetric'},panel).textContent=t}));
+    names.forEach((nm,i)=>{const x=70+Math.floor(i/6)*580,y=600+(i%6)*36;
+     [[0,nm],[150,o.batch?'130 ms':'100 ms'],[270,o.batch?'190 ms':'150 ms'],[410,'✓ met']].forEach(([dx,t])=>{mk('text',{x:x+dx,y,class:dx===410?'pval ok':'pmono'},panel).textContent=t})});
+    verdict('All 12 meet their SLO: 99% of calls are fast.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','A slow service?','all 12 meet their SLO');
+     a.say('Every team is green. 99% of their calls are fast. So why is the page slow?')}}
+   if(k==='trace'){const p=s.lastSlow;if(!p){box('Trace');verdict('No slow page yet. Load a few more.');return}
+    const worst=p.calls.reduce((x,y)=>y.ms>x.ms?y:x),n=p.calls.length;
+    box(`Trace · GET /order · ${fmt(p.ms)} · ${n} calls`);
+    const L=300,W=900,sc=W/Math.max(p.ms,worst.ms),H=Math.min(10,250/n);
+    p.calls.forEach((c,i)=>{if(c.ms<=1000)mk('rect',{x:L,y:540+i*H,width:Math.max(2,c.ms*sc),height:Math.max(1.5,H-1),class:'tb-db'},panel)});p.calls.forEach((c,i)=>{if(c.ms>1000)mk('rect',{x:L,y:536+i*H,width:Math.max(2,c.ms*sc),height:9,rx:3,class:'tb-net'},panel)});
+    mk('text',{x:70,y:560,class:'pmono'},panel).textContent=`${n} calls`;
+    mk('text',{x:70,y:600,class:'pmono'},panel).textContent=`${n-p.calls.filter(c=>c.ms>1000).length} fast`;
+    mk('text',{x:70,y:640,class:'pmono'},panel).textContent=`slow: ${names[worst.sv]}`;
+    const ks=p.calls.filter(c=>c.ms>1000).length;verdict(`${ks} of ${n} calls ${ks>1?'were':'was'} slow. The page waited ${fmt(worst.ms)} for ${names[worst.sv]}.`);
+    if(!s.seen.has(k)){s.seen.add(k);s.firstSlow=worst.sv;note('✓','ok',`Waited on ${ks} slow call${ks>1?'s':''} of ${n}`,`${names[worst.sv]} was the slowest this time`);
+     a.say(`${ks===1?'One call':ks+' calls'} out of ${n}. Trace another slow page. Is it the same service?`)}
+    else if(!s.seen.has('trace2')&&worst.sv!==s.firstSlow){s.seen.add('trace2');note('•','','Different service each time',`${names[s.firstSlow]}, then ${names[worst.sv]}`);
+     a.say('A different service every time. Nobody is broken. So why is the page slow so often?')}}
+   if(k==='code'){box('OrderController.java');const n=nCalls(),th=1-Math.pow(.99,n);
+    [['@GetMapping("/order/{id}")',''],['OrderPage order(String id) {',''],
+     [o.lazy?'  return callAll(critical, id);'.padEnd(40)+'// 20 calls, rest load later':o.batch?'  return callAll(oneCallPerService, id);'.padEnd(40)+'// 12 calls':'  return callAll(sections, id);'.padEnd(40)+`// ${n} sections, 1 call each`,o.lazy||o.batch?'ok':''],
+     ['}',''],['',''],['CompletableFuture.allOf(calls).join();'.padEnd(40)+'// waits for the slowest','bad']]
+     .forEach(([t,c],i)=>{mk('text',{x:70,y:570+i*35,class:'code '+c},panel).textContent=t});
+    verdict(`1 − 0.99${sup(n)} = ${pct(th)}% of pages hit at least one slow call.`);
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok',`Waits for all ${n} calls`,`1 − 0.99${sup(n)} = ${pct(th)}% of pages`);
+     a.say(`The page waits for every call. Each is slow 1% of the time, so with ${n} calls ${pct(th)}% of pages hit one. How would you fix it?`)}}};
+  const FIX={bigger:'Bigger servers',timeout:'Timeout',lazy:'Wait on 20',batch:'12 calls',hedge:'Hedge'};
+  const rerun=fix=>{s.gen++;reset();s.more(2000);
+   if(fix){const st=s.st,sl=st.slow/st.n,pp=st.partial/st.n,l=Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]).join(' + ');
+    /* a timeout trades slow pages for partial ones: that is a partial fix, not a failure */
+    const[m,t]=sl<.05&&pp<.05?['✓','ok']:sl<.3&&pp<.3||o.timeout&&sl<.05?['~','warn']:['✗','bad'];
+    note(m,t,`${l}: ${pct(sl)}% slow`,`median ${fmt(median())}`+(pp?` · ${pct(pp)}% partial`:''))}
+   a.at(300,round)};
+  s.toggled=k=>rerun(o[k]&&k);
+  s.slid=()=>rerun(Object.keys(FIX).some(x=>o[x]));
+  s.tick=()=>{const st=s.st,sl=st.n?st.slow/st.n:0;
+   a.stat('pages','Pages loaded',st.n.toLocaleString('en-CA'));
+   a.stat('slow','Pages slower than 1 s',`${pct(sl)}%`,sl>.3?'bad':sl>.05?'warn':'ok');
+   a.stat('med','Median page',fmt(median()),median()>1000?'bad':'ok');
+   if(o.timeout)a.stat('part','Pages missing a section',`${pct(st.n?st.partial/st.n:0)}%`,'warn');
+   a.stat('slo','Services meeting their SLO','12 of 12','ok')};
+  round();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: which service would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ onSlide(k,a){a.s.slid()},
+ frame(a){a.s.tick()}},
+
+{key:'event-storm',under:'fan-out',seg:'Segment 3 · A true story',tab:'Event storm',title:'One edit, eleven indexes',
+ say:'To make the monolith faster, the team moved the work onto events. Now Elasticsearch is far busier than before, and nobody changed how often contacts are edited. What would you check first?',
+ foot:'An illustration. From the real story: most listeners fire once or twice, the Indexer 11 times, each time reading the contact back from the database. The listener names and what they change are the model. Purple dots are ContactUpdated events.',
+ groups:[
+  {title:'Run it',items:[{k:'edit',key:'N',label:'A user edits a contact',fn(a){a.s.edit()}},{k:'more',key:'M',label:'Simulate 1,000 more edits',fn(a){a.s.more(1000)}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'es',key:'E',label:'Check Elasticsearch',fn(a){a.s.look('es')}},
+   {k:'trace',key:'T',label:'Trace a contact edit',fn(a){a.s.look('trace')}},
+   {k:'grep',key:'G',label:'Search the logs by contact ID',fn(a){a.s.look('grep')}},
+   {k:'code',key:'C',label:'Read the listeners',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'bigger',key:'U',label:'Bigger Elasticsearch cluster',toggle:1},
+   {k:'debounce',key:'D',label:'Index once per second per contact',toggle:1},
+   {k:'real',key:'K',label:'Publish only when a value changed',toggle:1},
+   {k:'pipe',key:'P',label:'One pipeline: run every step, save once',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),ID=48213;
+  const nf=n=>Math.round(n).toLocaleString('en-CA');
+  /* which events each listener reacts to, and what it does */
+  const LIS={validator:{nm:'Validator',on:['user'],change:'phone normalized'},enricher:{nm:'Enricher',on:['user','validator'],same:'region looked up, same value'},
+   rules:{nm:'Rules',on:['user','validator'],same:'segment recalculated, same value'},owner:{nm:'Owner',on:['user','validator'],same:'owner reassigned, same owner'},
+   audit:{nm:'Audit',on:['user','validator'],same:'audit entry saved'},sync:{nm:'Sync',on:['user'],same:'sent to partner'}};
+  a.node('app',150,250,'Contact API',{w:220,sub:''});
+  a.node('bus',470,250,'Spring events',{w:220,h:150,sub:''});
+  const LK=Object.keys(LIS),ys=[176,226,276,326,376,426];
+  a.node('indexer',820,80,'Indexer',{w:220,h:96,sub:''});a.node('es',1115,80,'Elasticsearch',{w:230,h:96,sub:''});
+  LK.forEach((k,i)=>{a.node(k,820,ys[i],LIS[k].nm,{w:200,h:44,ly:ys[i]+9});a.edge('bus',k)});
+  a.node('tp',1140,430,'Partner',{w:180,h:50,ly:440});
+  a.edge('app','bus');a.edge('bus','indexer');a.edge('indexer','es');a.edge('sync','tp');
+  const lf={},flag=(k,t,tone)=>{const n=nodes[k],now=a.clock(),r=lf[k]&&now-lf[k].t<1000?lf[k].r+1:0;lf[k]={t:now,r};
+   const el=mk('text',{x:n.x+n.w/2+12+r*120,y:n.y+7,class:'pop flat '+tone},layers.fx);el.style.textAnchor='start';el.style.fontSize='19px';el.textContent=t;setTimeout(()=>el.remove(),1850)};
+  /* highlight the path one event takes: its publisher, the bus, the Indexer, Elasticsearch */
+  const route=(from,indexed)=>{const pts=[from,'bus','indexer',...(indexed?['es']:[])].map(k=>`${nodes[k].x},${nodes[k].y}`).join(' ');
+   const el=mk('polyline',{points:pts,class:'route'+(indexed?'':' skip')},layers.edges);setTimeout(()=>el.remove(),1400)};
+  /* one edit's cascade, as a breadth-first list of events */
+  const cascade=()=>{const ev=[{src:'user',changed:true,d:0,tr:hex()}];
+   if(o.pipe)return{ev,idx:1,changes:2,partner:1};
+   for(let i=0;i<ev.length;i++){const e=ev[i];
+    for(const k in LIS){const L=LIS[k];if(!L.on.includes(e.src))continue;const changed=!!L.change;
+     if(!o.real||changed)ev.push({src:k,changed,d:e.d+1,tr:hex(),from:i})}}
+   return{ev,idx:o.debounce?1:ev.length,changes:ev.filter(e=>e.changed).length,partner:ev.filter(e=>LIS.sync.on.includes(e.src)).length}};
+  function hex(){return Math.floor(Math.random()*65536).toString(16).padStart(4,'0')}
+  Object.assign(s,{edits:0,idx:0,events:0,same:0,last:null,gen:0});
+  const count=c=>{s.edits++;s.idx+=c.idx;s.events+=c.ev.length;s.same+=Math.max(0,c.idx-c.changes)};
+  s.more=n=>{for(let i=0;i<n;i++)count(cascade());if(s.panelKind==='dash')s.look('dash')};
+  const D=1300,ST=220;
+  s.edit=()=>{const g=++s.gen,c=cascade(),pos={};s.last=c;count(c);let shown=0,idxShown=0;
+   nodes.app.sub(`contact ${ID} edited`);nodes.indexer.sub('');nodes.es.sub('');a.send('app','bus',{cls:'req',r:7,dur:400});
+   c.ev.forEach(e=>{e.j=pos[e.d]=(pos[e.d]??-1)+1});
+   c.ev.forEach((e,i)=>a.at(400+e.d*D+e.j*ST,()=>{if(g!==s.gen)return;shown++;nodes.bus.sub(`${shown} event${shown>1?'s':''} for ${ID}`);
+    const user=e.src==='user',who=user?'the user':LIS[e.src].nm,indexed=!o.debounce||i===0;
+    if(!user){const L=LIS[e.src];flag(e.src,L.change?'changed':'no change',L.change?'ok':'warn');a.send(e.src,'bus',{cls:'evt',r:7,dur:380})}
+    a.at(user?0:380,()=>{if(g!==s.gen)return;route(user?'app':e.src,indexed);
+     if(!o.pipe)LK.forEach(k=>a.send('bus',k,{cls:'evt',r:5,spread:6,dur:380}));
+     else a.pop('app','validate → enrich → rules → save once','ok');
+     a.send('bus','indexer',{cls:'evt',r:10,dur:380,cb:()=>{if(g!==s.gen)return;
+      if(!indexed)return nodes.indexer.sub(`${who}: skipped`);
+      const n=++idxShown;nodes.indexer.sub(`#${n} from ${who}`);
+      a.send('indexer','es',{cls:'req',r:9,dur:380,cb:()=>{if(g===s.gen)nodes.es.sub(`${ID} indexed ×${n}`)}})}})});
+    if(LIS.sync.on.includes(e.src))a.at(800,()=>{if(g===s.gen)a.send('sync','tp',{cls:'req',r:6,dur:380})})}));
+   a.at(400+(Math.max(...c.ev.map(e=>e.d))+1)*D+1200,()=>{if(g===s.gen)nodes.app.sub('')})};
+  s.look=k=>{s.panelKind=k;const c=s.last,ratio=s.edits?s.idx/s.edits:0;
+   if(k==='dash'){box('Dashboard · since this morning');
+    const mx=Math.max(s.idx,s.edits,1);
+    row(580,'Contact edits',nf(s.edits),'ok',s.edits/mx);row(640,'Elasticsearch writes',nf(s.idx),ratio>3?'bad':'ok',s.idx/mx);
+    row(700,'Events published',nf(s.events),'',s.events/mx);row(760,'Database reads by the Indexer',nf(s.idx),ratio>3?'bad':'ok',s.idx/mx);
+    verdict(s.edits?`${ratio.toFixed(1)} Elasticsearch writes for every edit.`:'No edits yet. Press N.');
+    if(!s.seen.has(k)&&ratio>3){s.seen.add(k);note('•','bad',`${Math.round(ratio)} writes per edit`,`${nf(s.edits)} edits, ${nf(s.idx)} writes`);
+     a.say(`Elasticsearch writes ${Math.round(ratio)} times for every contact edit. Who is asking it to?`)}}
+   if(k==='es'){box('Elasticsearch');const sp=s.idx?s.same/s.idx:0;
+    row(570,'Cluster health',o.bigger?'green · 6 nodes':'green · 3 nodes','ok');
+    row(625,'Index writes per contact edit',ratio.toFixed(1),ratio>3?'bad':'ok');
+    row(680,'Writes identical to the last version',`${Math.round(sp*100)}%`,sp>.5?'bad':'ok',sp);
+    verdict(sp>.5?'Healthy. Just busy writing the same documents.':'Healthy and quiet.');
+    if(!s.seen.has(k)&&sp>.5){s.seen.add(k);note('✗','bad','Elasticsearch too small?',`${Math.round(sp*100)}% of writes change nothing`);
+     a.say(`${Math.round(sp*100)}% of the writes are identical to the version before. Who keeps re-indexing the same contact?`)}}
+   if(k==='trace'){if(!c){box('Trace');verdict('No edit yet. Press N.');return}
+    box(`Trace ${c.ev[0].tr} · PUT /contacts/${ID} · 14 ms`);
+    const L=470,W=730,sc=W/14,bar=(t,d,cl,y)=>mk('rect',{x:L+t*sc,y:y-15,width:Math.max(3,d*sc),height:16,rx:3,class:cl},panel),
+     lbl=(t,y)=>{mk('text',{x:70,y,class:'pmono'},panel).textContent=t};
+    lbl(`PUT /contacts/${ID}`,570);bar(0,14,'tb-app',570);lbl('contacts.save()',610);bar(1,8,'tb-db',610);
+    lbl('publish ContactUpdated',650);bar(10,2,'tb-net',650);lbl('(trace ends here)',690);
+    verdict(o.pipe?'One trace now covers every step.':'The trace stops at the event. Every listener starts a new trace.');
+    if(!s.seen.has(k)&&!o.pipe){s.seen.add(k);note('✗','bad','Trace stops at the event','each listener gets a new trace ID');
+     a.say('The trace ends at publish. Each listener runs async with a fresh trace ID, so we can’t follow it. What do all those log lines share?')}}
+   if(k==='grep'){if(!c){box('Logs');verdict('No edit yet. Press N.');return}
+    box(`Logs · grep contact=${ID} · ${c.ev.length} events`);
+    [['time',70],['trace',230],['ContactUpdated from',350],['what changed',640],['Elasticsearch',1010]].forEach(([t,x])=>{mk('text',{x,y:552,class:'pmetric'},panel).textContent=t});
+    let n=0;c.ev.slice(0,11).forEach((e,i)=>{const y=576+i*21,L=LIS[e.src],ms=e.d*180+i*7;
+     const idx=!o.debounce||i===0;if(idx)n++;
+     [[`07:14:02.${String(112+ms).padStart(3,'0')}`,70,''],[e.tr,230,''],[e.src==='user'?'the user':L.nm,350,''],
+      [e.src==='user'?'name edited':L.change||L.same,640,e.changed?'good':'bad'],[idx?`indexed (#${n})`:'skipped',1010,idx?'':'good']]
+      .forEach(([t,x,cl])=>{mk('text',{x,y,class:'logq '+cl},panel).textContent=t})});
+    verdict(`${c.idx} index${c.idx>1?'es':''} for contact ${ID}. ${c.changes} real change${c.changes>1?'s':''}.`);
+    if(!s.seen.has(k)&&c.ev.length>3){s.seen.add(k);note('✓','ok','Grep by contact ID',`${c.ev.length} events, ${c.idx} indexes, ${c.changes} real changes`);
+     a.say(`Grouped by contact ID it’s plain: one edit, ${c.ev.length} events, ${c.idx} indexes, ${c.changes} real changes, all with different trace IDs. Why do the listeners keep publishing?`)}}
+   if(k==='code'){box(o.pipe?'ContactService.java':'IndexerListener.java · RulesListener.java');
+    const put=(x,lines)=>lines.forEach(([t,cl],i)=>{mk('text',{x,y:560+i*36,class:'code '+cl},panel).textContent=t});
+    if(o.pipe)put(70,[['void update(Contact c) {',''],['  c = validator.normalize(c);',''],['  c = enricher.enrich(rules.apply(c));',''],['  contacts.save(c);'.padEnd(42)+'// once','ok'],['  events.publish(new ContactUpdated(c));'.padEnd(42)+'// once','ok'],['}','']]);
+    else{put(70,[['@Async @EventListener',''],['void on(ContactUpdated e) {','bad'],
+      ...(o.debounce?[['  debounce(e.id(), 1 s, this::index);','ok'],['  // one read and one write per second','ok']]:[['  var c = contacts.findById(e.id())','bad'],['      .orElseThrow();','bad'],['  search.index(c);','bad']]),['}','']]);
+     put(660,[['@Async @EventListener(condition =',''],['  "#e.byUserOrValidator()")',''],['void on(ContactUpdated e) {',''],['  var c = rules.apply(e.contact());',''],
+      o.real?['  if (c.equals(e.contact())) return;','ok']:['  contacts.save(c);','bad'],
+      o.real?['  contacts.save(c);','']:['  events.publish(new ContactUpdated(c, RULES));','bad'],['}','']])}
+    verdict(o.pipe?'Every step in one place, in order. One save, one event.':o.real?'Unchanged contacts stop here.':'The Indexer reads and writes on every event. Listeners republish, changed or not.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Every listener republishes','Indexer: a DB read per event');
+     a.say('Each listener saves and publishes ContactUpdated again, even when nothing changed. The Indexer hears every one, reads the contact back from the database and writes it to Elasticsearch. How would you fix it?')}}};
+  const FIX={bigger:'Bigger cluster',debounce:'Index once a second',real:'Only real changes',pipe:'One pipeline'};
+  s.toggled=k=>{if(o[k]){const c=cascade(),l=Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]).join(' + ');
+    const[m,t]=k==='bigger'&&!o.debounce&&!o.real&&!o.pipe?['✗','bad']:c.idx<=2&&c.ev.length<=2?['✓','ok']:c.idx<=2||c.ev.length<=2?['~','warn']:['✗','bad'];
+    note(m,t,`${l}: ${c.idx} index${c.idx>1?'es':''}`,`${c.ev.length} event${c.ev.length>1?'s':''} · ${c.changes} real changes`+(k==='bigger'?' · just faster':''));a.say('Same edit, with the fix. Watch the events.')}
+   Object.assign(s,{edits:0,idx:0,events:0,same:0});s.edit()};
+  s.tick=()=>{const r=s.edits?s.idx/s.edits:0;
+   a.stat('edits','Contact edits',nf(s.edits));
+   a.stat('idx','Elasticsearch writes',nf(s.idx),r>3?'bad':'ok');
+   a.stat('ratio','Writes per edit',r.toFixed(1),r>3?'bad':'ok');
+   a.stat('evt','Events from the last edit',s.last?String(s.last.ev.length):'…',s.last&&s.last.ev.length>3?'bad':'ok');
+   nodes.es.state('hot',r>3&&!o.bigger);
+   a.status(r>3?(o.bigger?`Elasticsearch keeps up: ${r.toFixed(0)} writes per edit`:`Elasticsearch: ${r.toFixed(0)} writes per edit`):s.edits?'Calm':'',r>3?(o.bigger?'warn':'bad'):'ok')};
+  a.at(600,()=>s.edit());a.every(9000,()=>s.edit());
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
+
+{key:'retry-storm',seg:'Segment 4',tab:'Retries',title:'Retry storm',
+ say:'Payments has a 6-second hiccup. The gateway, Orders and the customer’s app each try a call up to 4 times. The retries keep Payments down after the hiccup ends.',
+ foot:'Payments handles 8 requests a second; over that, every request times out. Amber dots are retries. A new customer clicks every 0.7 seconds.',
+ toggles:[{k:'backoff',label:'Backoff with jitter'},{k:'one',label:'Retry at one layer only'},{k:'breaker',label:'Circuit breaker in Orders'}],
+ actions:[{k:'hiccup',label:'Payments hiccup (6 s)',fn(a){a.s.down=a.clock()+6000}}],
+ build(a){
+  const s=a.s,C=['user','gw','orders','pay'],CAP=8;s.down=0;s.fails=[];s.open=0;s.half=false;s.probe=false;s.last=null;s.live=new Set();
+  a.at(10000,()=>{if(!s.down)s.down=a.clock()+6000});
+  a.node('user',130,450,'Customers',{kind:'person',sub:'up to 4 tries'});
+  a.node('gw',520,450,'API gateway',{sub:'up to 4 tries'});
+  a.node('orders',920,450,'Orders',{sub:'up to 4 tries'});
+  a.node('pay',1330,450,'Payments',{cap:CAP,sub:'healthy'});
+  a.edge('user','gw');a.edge('gw','orders');a.edge('orders','pay');
+  const tries=i=>a.on.one?(i===0?4:1):4;
+  s.upd=()=>{const m=(a.on.one?4:64);
+   a.stat('max','Most requests one click can cause',a.on.one?'4':'4 × 4 × 4 = 64',m>8?'bad':'ok');
+   ['user','gw','orders'].forEach((id,i)=>nodes[id].sub(tries(i)>1?'up to 4 tries':'no retries'))};
+  const attempt=(i,n,click,done)=>{let probe=false;
+   const result=(ok,fast)=>{
+    /* breaker: 5 failures in 2 s open it for 5 s; then one test request decides whether it closes or opens again */
+    if(i===2&&a.on.breaker&&!fast){const now=a.clock();
+     if(probe){s.probe=false;if(ok){s.half=false;s.fails=[];a.pop('orders','test request ok: circuit closes','ok')}else{s.open=now+5000;a.pop('orders','test request failed: open 5 s more','warn')}}
+     else if(!ok&&!s.half){s.fails=s.fails.filter(t=>now-t<2000);s.fails.push(now);
+      if(s.fails.length>=5){s.open=now+5000;s.half=true;s.fails=[];a.pop('orders','circuit opens for 5 s','warn')}}}
+    if(ok)return done(true);
+    if(n<tries(i))a.at(a.on.backoff?250*2**(n-1)*rand(.5,1.5):30,()=>attempt(i,n+1,click,done));else done(false)};
+   if(i===2&&a.on.breaker&&s.half){if(a.clock()<s.open||s.probe){a.pop('orders','breaker open: fail fast','warn');return a.at(30,()=>result(false,true))}
+    probe=s.probe=true}
+   a.send(C[i],C[i+1],{cls:n>1?'retry':'req',r:7,spread:24,dur:220,cb:()=>{
+    const reply=ok=>a.send(C[i+1],C[i],{cls:ok?'ok':'bad',r:7,spread:24,dur:220,cb:()=>result(ok)});
+    if(i+1===3){a.hit('pay');click.hits++;const ok=a.clock()>s.down&&a.load('pay')<=CAP;a.at(ok?120:160,()=>reply(ok))}
+    else attempt(i+1,1,click,reply)}});
+  };
+  const click=()=>{const c={hits:0};s.live.add(c);attempt(0,1,c,ok=>{s.live.delete(c);s.last=c.hits;s.upd();a.pop('user',ok?'paid':'error page',ok?'ok':'bad')})};
+  a.every(700,click);click();s.upd();
+ },
+ onToggle(k,a){a.s.upd()},
+ frame(a){const s=a.s,now=a.clock(),load=a.load('pay'),p=nodes.pay;
+  const st=now<s.down?'hiccup: down':load>8?'overloaded':'healthy';p.sub(st);
+  a.stat('load','Requests to Payments, last second',load,load>8?'bad':'ok');
+  const live=Math.max(0,...[...s.live].map(c=>c.hits)),n=s.last??live;
+  a.stat('last','Requests to Payments from one click',s.last!=null?`${s.last} (last finished click)`:live?`${live} so far, still retrying`:'…',n>8?'bad':'ok');
+  if(now<s.down)a.status('Payments hiccup','warn');
+  else if(load>8)a.status('Hiccup is over. Retries keep Payments down.','bad');
+  else a.status('Payments recovered','ok');
+ }},
+
+{key:'dual-write',seg:'Segment 5',tab:'Dual write',title:'Dual write',
+ say:'Save the order, then publish the event. If the process dies between the two lines, Inventory never hears about the order.',
+ foot:'Crash rate exaggerated to 30% so you can see it happen.',
+ toggles:[{k:'outbox',label:'Transactional outbox',rebuild:1}],
+ build(a){
+  const s=a.s,ob=a.on.outbox;s.n=0;s.saved=0;s.known=0;s.lost=0;s.pending=[];
+  a.node('app',250,450,'Orders service',{sub:ob?'one transaction':'save, then publish'});
+  a.node('db',800,230,'Postgres',{kind:'db',sub:ob?'orders + outbox':'orders'});
+  a.node('kafka',800,680,'Kafka',{sub:'OrderPlaced'});
+  a.node('inv',1340,680,'Inventory');
+  a.edge('app','db');a.edge('kafka','inv');
+  if(ob){a.node('relay',1340,230,'Outbox relay',{sub:'polls every second'});a.edge('db','relay');a.edge('relay','kafka')}
+  else a.edge('app','kafka');
+  const upd=()=>{a.stat('saved','Orders saved in Postgres',s.saved);a.stat('known','Orders Inventory knows about',s.known,s.known<s.saved-2?'warn':'ok');
+   if(ob)a.stat('pend','Waiting in the outbox',s.pending.length);else a.stat('lost','Orders lost for good',s.lost,s.lost?'bad':'ok');
+   a.status(ob?'Every committed order gets published':s.lost?'Postgres and Inventory disagree':'So far, so good',ob?'ok':s.lost?'bad':'')};
+  const deliver=(from,delay=0)=>a.send(from,'kafka',{cls:'evt',delay,dur:600,cb:()=>a.send('kafka','inv',{cls:'evt',dur:600,cb:()=>{s.known++;upd()}})});
+  const order=()=>{const id=++s.n;
+   a.send('app','db',{dur:550,cb:()=>{s.saved++;if(ob)s.pending.push(id);a.pop('db',`order #${id} committed`,'ok');upd();
+    a.send('db','app',{cls:'ok',dur:450,cb:()=>{
+     if(Math.random()<.3){nodes.app.flash('crash');a.pop('app','process crashed','bad');if(!ob){s.lost++;upd()}return}
+     if(!ob)deliver('app')}})}})};
+  if(ob)a.every(1200,()=>{if(!s.pending.length)return;const batch=s.pending.splice(0);
+   a.send('relay','db',{cls:'cut',r:6,dur:350,cb:()=>a.send('db','relay',{cls:'evt',r:6,dur:350,cb:()=>{upd();batch.forEach((id,k)=>deliver('relay',k*150))}})})});
+  a.every(2200,order);order();upd();
+ }},
+
+{key:'duplicates',seg:'Segment 6',tab:'Duplicates',title:'Duplicates and poison messages',
+ say:'The relay sends an event, then crashes before marking it sent. On restart it sends it again. Payments charges the card twice.',
+ foot:'Press "Send a poison message" to see one bad event block every order behind it.',
+ toggles:[{k:'idem',label:'Idempotency key check',rebuild:1},{k:'dlq',label:'Dead-letter queue after 3 tries'}],
+ actions:[{k:'poison',label:'Send a poison message',fn(a){a.s.publish({id:'??',poison:true},false)}}],
+ build(a){
+  const s=a.s;s.q=[];s.busy=false;s.n=0;s.count={};s.charges=0;s.dup=0;s.skipped=0;s.dlq=0;s.seen=new Set();s.rows=[];
+  a.node('relay',190,450,'Outbox relay');
+  a.node('kafka',590,450,'Kafka',{sub:'at-least-once'});
+  a.node('pay',1010,450,'Payments',{w:270,sub:'0 waiting'});
+  const L=a.node('ledger',1410,450,'Card charges',{w:300,h:440,ly:278});
+  a.edge('relay','kafka');a.edge('kafka','pay');a.edge('pay','ledger');
+  if(a.on.idem){a.node('dedupe',1010,170,'Processed IDs',{kind:'db',w:250,h:120});a.edge('pay','dedupe')}
+  /* the dead-letter queue is switched on in place, so a blocked queue can be seen to unblock */
+  const dq=a.node('dlq',1010,745,'Dead letters',{w:250,h:90}),de=a.edge('pay','dlq');
+  s.dlqShow=()=>{dq.g.style.display=de.style.display=a.on.dlq?'':'none';upd()};
+  for(let i=0;i<7;i++)s.rows.push(a.text(L.x-130,330+i*44,'','row'));
+  const draw=()=>{const last=s.list||[];s.rows.forEach((t,i)=>{const r=last[i];t.textContent=r?`#${String(r.id).padEnd(3)} $${r.amt}${r.dup?'  twice!':''}`:'';t.setAttribute('class','row'+(r&&r.dup?' dup':''))})};
+  const upd=()=>{const w=s.q.length;nodes.pay.sub(`${w} waiting`);
+   a.stat('charges','Cards charged',s.charges);
+   a.stat('dup','Customers charged twice',s.dup,s.dup?'bad':'ok');
+   if(a.on.idem)a.stat('skip','Duplicates skipped',s.skipped,'ok');
+   a.stat('wait','Orders waiting in the queue',w,w>3?'bad':'');
+   if(a.on.dlq)a.stat('dlq','In the dead-letter queue',s.dlq,s.dlq?'warn':'');
+   const blocked=s.q[0]&&s.q[0].poison;
+   a.status(blocked?'A poison message is blocking the queue':s.dup?'Someone was charged twice':'Charging cards',blocked||s.dup?'bad':'ok');draw()};
+  s.publish=(ev,resend)=>{
+   a.send('relay','kafka',{cls:ev.poison?'bad':resend?'retry':'evt',dur:600,cb:()=>a.send('kafka','pay',{cls:ev.poison?'bad':resend?'retry':'evt',dur:600,cb:()=>{s.q.push(ev);upd();pump()}})});
+   if(!resend&&!ev.poison&&Math.random()<.3){a.at(300,()=>{nodes.relay.flash('crash');a.pop('relay','crashed before marking it sent','bad')});
+    a.at(1300,()=>{a.pop('relay','restarted: sends it again','warn');s.publish(ev,true)})}};
+  const next=()=>{s.q.shift();s.busy=false;upd();pump()};
+  const charge=ev=>a.send('pay','ledger',{cls:'ok',dur:500,cb:()=>{const c=(s.count[ev.id]||0)+1;s.count[ev.id]=c;s.charges++;if(c>1)s.dup++;
+   s.list=[{id:ev.id,amt:ev.amt,dup:c>1},...(s.list||[])].slice(0,7);next()}});
+  const pump=()=>{if(s.busy||!s.q.length)return;s.busy=true;const ev=s.q[0];
+   if(ev.poison){ev.tries=(ev.tries||0)+1;nodes.pay.flash('crash');a.pop('pay',`can't parse event, try ${ev.tries}`,'bad');
+    if(a.on.dlq&&ev.tries>=3)a.at(700,()=>{a.send('pay','dlq',{cls:'bad',dur:500,cb:()=>{s.dlq++;upd()}});next()});
+    else a.at(1000,()=>{s.busy=false;pump()});
+    upd();return}
+   if(a.on.idem)a.send('pay','dedupe',{cls:'cut',r:6,dur:300,cb:()=>a.send('dedupe','pay',{cls:'cut',r:6,dur:300,cb:()=>{
+     if(s.seen.has(ev.id)){s.skipped++;a.pop('pay',`#${ev.id} already processed: skipped`,'ok');next()}
+     else{s.seen.add(ev.id);charge(ev)}}})});
+   else charge(ev)};
+  const produce=()=>{const id=++s.n;s.publish({id,amt:(12+Math.floor(Math.random()*30))+'.50'},false)};
+  a.every(2400,produce);produce();s.dlqShow();
+ },
+ onToggle(k,a){a.s.dlqShow()}},
+
+{key:'metastable',seg:'Finale',tab:'Metastable',title:'Metastable failure',
+ say:'A 3-second spike pushes the system over capacity. The spike ends. The system stays down, because retries keep the load above capacity.',
+ foot:'Load is normalized: capacity = 100. Under overload, half the capacity is wasted on requests that time out.',
+ toggles:[{k:'noretry',label:'Turn retries off'}],
+ actions:[{k:'spike',label:'Traffic spike (3 s)',fn(a){a.s.spikeUntil=a.clock()+3000}},{k:'shed',label:'Shed load (3 s)',fn(a){a.s.shedUntil=a.clock()+3000}}],
+ build(a){
+  const s=a.s,X0=170,X1=1480,Y0=760,Y1=150,MAX=200,N=150;s.R=0;s.spikeUntil=0;s.shedUntil=0;s.h=[];a.at(10000,()=>{s.spikeUntil=a.clock()+3000});
+  const toY=v=>Y0-Math.min(v,MAX)/MAX*(Y0-Y1),toX=i=>X0+i*(X1-X0)/(N-1);
+  [0,50,100,150,200].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},layers.edges);const t=mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},layers.edges);t.textContent=v});
+  mk('line',{x1:X0,x2:X1,y1:toY(100),y2:toY(100),class:'cap'},layers.edges);
+  a.text(X1,toY(100)-14,'capacity','note').setAttribute('text-anchor','end');
+  a.text(X0,110,'Requests per second, last 30 seconds','note l');
+  const sp=mk('path',{class:'spike'},layers.edges);
+  const off=mk('polyline',{class:'line-off'},layers.parts),good=mk('polyline',{class:'line-good'},layers.parts);
+  const lg=(x,cls,txt)=>{mk('line',{x1:x,x2:x+40,y1:830,y2:830,class:cls},layers.fx);a.text(x+52,837,txt,'note l')};
+  lg(X0,'line-off','load offered (including retries)');lg(X0+520,'line-good','requests that succeed');
+  mk('rect',{x:X0+980,y:818,width:40,height:24,class:'spike'},layers.fx);a.text(X0+1032,837,'trigger','note l');
+  a.every(200,()=>{const now=a.clock(),spike=now<s.spikeUntil?60:0;let o=75+rand(-3,3)+spike+s.R;
+   if(now<s.shedUntil){o=Math.min(o,60);s.R=0}
+   const g=o<=100?o:50,f=o-g;s.R+=((!a.on.noretry?f*.7:0)-s.R)*.5;
+   s.h.push({o,g,spike:spike>0});if(s.h.length>N)s.h.shift();
+   off.setAttribute('points',s.h.map((p,i)=>`${toX(i+N-s.h.length)},${toY(p.o)}`).join(' '));
+   good.setAttribute('points',s.h.map((p,i)=>`${toX(i+N-s.h.length)},${toY(p.g)}`).join(' '));
+   const dx=(X1-X0)/(N-1);sp.setAttribute('d',s.h.map((p,i)=>p.spike?`M${toX(i+N-s.h.length)-dx/2},${Y1}h${dx}V${Y0}h${-dx}Z`:'').join(''));
+   a.stat('o','Load offered',Math.round(o),o>100?'bad':'ok');a.stat('g','Requests that succeed',Math.round(g),g<70?'bad':'ok');a.stat('r','Of which retries',Math.round(s.R),s.R>5?'warn':'');
+   if(o<=100)a.status('Healthy','ok');else if(spike)a.status('Overloaded: the spike is the cause','warn');else if(now<s.shedUntil)a.status('Shedding load','warn');
+   else a.status('Spike is over. Still overloaded: metastable','bad');});
+ }},
+];
+
+/* Presenter cheat sheet: [mark, why] per fix, plus a line about the slider. Shown only in the presenter window. */
+const HINTS={
+ 'n-plus-one':{
+  cache:['~','Repeat visits get fast. The first visit, every new customer and every deploy still pay the full N+1. It hides the bug.'],
+  index:['✗','Each query already takes 0.4 ms in the database. The time is spent on round trips, not on the database working.'],
+  big:['✗','CPU is at 9%. The page waits on one round trip per order, in a row. A faster CPU doesn’t make the network faster.'],
+  par:['~','Faster, but one page now holds 10 connections. Under load the pool runs dry. Still one query per order.'],
+  batch:['✓','One config line. The lazy loads go 25 at a time, so one query per order becomes one per 25 orders.'],
+  join:['✓','One query fetches the orders and their items. No more round trips per order.'],
+  page:['~','Smaller N, still N+1: at most 21 queries per page (20 orders + 1) instead of N + 1. Faster, but the bug is still there.'],
+  _dial:'More orders means more queries. A longer round trip (a database in another zone) multiplies every one of them.'},
+ herd:{
+  jitter:['✓','Random TTLs make the keys expire at different moments, so the misses spread out. Each key still stampedes on its own: for one very hot key you need one rebuild per key or early refresh.'],
+  coalesce:['✓','Only the first miss rebuilds a key. Everyone else waits for that one answer, so the database gets 4 queries instead of dozens.'],
+  refresh:['✓','A background refresh rebuilds each key before it expires, so no user ever sees a miss.'],
+  longttl:['✗','Freezes come three times less often, but each one is exactly as big: the keys still expire together.'],
+  bigdb:['~','The freeze is shorter but still there, and the bill is bigger. You absorb the stampede instead of preventing it.'],
+  _dial:'More customers online means more requests miss at the same moment, so the freeze gets bigger.'},
+ 'herd-7am':{
+  jitter:['✓','The scheduler delays each message by a random 0–5 minutes. 3,000 items × 12 calls = 36,000 calls; over 5 minutes that is 120 a second, well under capacity. Same work, no spike. Needs the other team’s change.'],
+  limit:['✓','We cap our own consumer at 300 calls a second (a limiter, or fewer listener threads). The queue was already there to absorb the burst; capping the drain lets it do that job. Customers keep their share, and the sync takes about 2 minutes. Our change alone.'],
+  backoff:['✗','Retries stop piling on, but the first wave at 7:00:00 still lands at once, and customers still can’t book for minutes. It helps recovery, not the cause.'],
+  _dial:'With 200 threads, at most 2,400 calls are in flight. 4 pods (2,000 a second) absorb that, but it is 4 times the hardware for one burst a day, and more threads or a bigger batch break it again. Past 8 pods the shared Postgres caps it at 4,000 a second.',
+  _more:[['~','A bulk endpoint on Inventory','One call per item instead of 12: 3,000 calls instead of 36,000. Still a spike unless the drain is capped, and it needs the Inventory team.'],
+   ['✗','Fetch the partner data in bulk','Fewer calls to the partner, but the partner was never the problem. The flood is into our own Inventory service.'],
+   ['~','Separate pools for the sync and for customers','A bulkhead: the sync gets its own Inventory pods or connections, so customers keep booking. The sync still overloads its own share.']]},
+ 'stale-access':{
+  short:['~','Every copy expires sooner: stale for up to 2 minutes instead of 10 minutes plus until logout. Still wrong for a while, and more calls to the slow service.'],
+  flush:['✗','Our cache is right again, but the browser still lists dealer C. Its requests now fail: the bug moves to the front end.'],
+  logout:['✗','The browser forgets, then asks our service, which still has the old list. It gets dealer C back until our cache expires.'],
+  heal:['~','On a 403 the browser drops its copy and refetches. The errors heal themselves, but our stale cache keeps showing dealer C until it expires.'],
+  evt:['✓','The User service publishes AccessChanged; our service and the browser drop their copies at once. Every layer is right within a second.'],
+  only:['✓','Only the owner caches. Our service and the browser revalidate with an ETag: a cheap 304 when nothing changed, the new list when it did. And fix the slow endpoint at its source.'],
+  _more:[['✓','Put the dealer list in a short-lived token','A permissions version (or the list) in a token that refreshes every few minutes. A change bumps the version and every old copy stops matching.'],
+   ['✗','Cache longer, it’s faster','The worst case is the sum of every cache’s lifetime. Longer TTLs make the wrong answer last longer.']],
+  _note:'The real cause: the User service was slow and owned by another team, so each team added its own cache instead of fixing it. The caches mirror the org chart (Conway’s law). Dealer access is authorization, so stale copies are a security bug, not only a display bug.'},
+ crawlers:{
+  block:['✗','Blocked IPs come back on new ones within seconds: crawlers and AI agents rotate through residential IPs. Some real shoppers share those IPs and get blocked instead.'],
+  pods:['~','Pods start in seconds, crawler waves arrive faster. It mostly keeps up, at 10 times the pods, paid for bots. The next, bigger wave breaks it again.'],
+  bigc:['✗','10,000 stores × thousands of filter combinations is tens of millions of keys. Crawlers ask for each one once, so twice the cache barely moves a 3% hit rate.'],
+  cdn:['~','Prices are built once, when a deal changes, and every store page comes from the CDN. Crawlers can hit it all day. Filters still reach the backend: cheaper now, but not free.'],
+  es:['~','With the CDN: each store’s filters go to its own small search node, so the backend is safe and one store’s crawlers can’t hurt another. It works, at 10,000 nodes to run, patch and pay for.'],
+  json:['✓','With the CDN: a store has 50 to 2,000 cars, one compressed JSON file of a few hundred KB. The browser filters it in milliseconds, and a crawler downloads one cached file per store.'],
+  _more:[['✓','One shared search cluster with a store field','For stores too big for the browser, or filter pages that must be crawlable: one cluster, a store field and per-store limits. Groups of stores per cluster contain a spike without 10,000 nodes.'],
+   ['✓','One URL per filter','Sort the parameters and round prices into bands, so equivalent filter URLs share one CDN entry.'],
+   ['~','“First 10 buyers” stays live','A live offer can’t be prebuilt. Show its count from a small live endpoint; claiming it is a real action, and that is where a CAPTCHA and rate limits work.']],
+  _note:'Proposed, never shipped. The shift is from work on read to work on change: prices change a few times a day, pages are read millions of times. An OEM rebate that touches 3,000 stores must rebuild in batches, or it becomes its own spike (see Event storm).'},
+ 'fan-out':{
+  bigger:['✗','The slowness is the 1% tail, not CPU. Bigger servers don’t change 1 − 0.99ⁿ.'],
+  timeout:['~','About 63% of pages show up missing a section. Fine for optional sections (Ratings, Maps), broken for Cart or Payments.'],
+  lazy:['~','Fewer calls means a smaller n, but 1 − 0.99²⁰ is still 18%.'],
+  batch:['~','12 calls gives about 11% slow pages, and each call gets a little slower.'],
+  hedge:['✓','After 150 ms, send a backup request. A call is slow only if both are: 0.01% per call, about 1% of pages. Only for idempotent reads, and only when slowness is random rather than overload.'],
+  _dial:'1 − 0.99ⁿ: 10 calls → 10% slow pages, 100 → 63%, 200 → 87%.'},
+ 'event-storm':{
+  bigger:['✗','Still 11 writes per edit, and 11 database reads behind them, just absorbed. 82% of the writes are exactly what is already there.'],
+  debounce:['~','The Indexer reads and writes once per second per contact: 1 database read, 1 index. Still 11 events, and the other listeners still save.'],
+  real:['✓','A listener publishes only when it changed a value. Only the user and the Validator change anything: 2 events, 2 indexes.'],
+  pipe:['✓','Validate, enrich, apply the rules and set the owner in order, then save and publish once: 1 event, 1 index.'],
+  _more:[['~','Carry the trace ID into async listeners','One trace shows the whole cascade instead of 11 unrelated ones. It finds the problem faster; it doesn’t fix it.'],
+   ['~','Let Elasticsearch skip identical writes','Use the update API (detect_noop is on by default): a document that didn’t change becomes a no-op. Cheaper for Elasticsearch, but still 11 events and 11 database reads per edit.']]},
+ 'retry-storm':{
+  backoff:['✓','Retries spread out in time instead of hitting together, so Payments stays under 8 a second and recovers. One click can still cause up to 64 requests; retrying at one layer only is the cleaner fix.'],
+  one:['✓','Retry only at the edge: at most 4 requests per click instead of 4 × 4 × 4 = 64.'],
+  breaker:['✓','After 5 failures in 2 s, Orders stops calling Payments for 5 s and fails fast. Then one test request goes through: if it works the circuit closes, if not it stays open 5 s more. That gives Payments room to recover.']},
+ 'dual-write':{
+  outbox:['✓','The order and its event are saved in one transaction, and a relay publishes from the table. A crash can delay an event, never lose it.'],
+  _more:[['✗','Publish first, then save','A crash after the publish leaves an event for an order that never existed. Inventory reserves stock for a ghost.'],
+   ['✗','A distributed transaction (XA, two-phase commit)','Kafka doesn’t take part in an XA transaction with Postgres, and two-phase commit couples both systems’ availability.'],
+   ['~','Retry the publish','Only works if the process survives. The crash is exactly when it doesn’t.'],
+   ['✓','Change data capture (Debezium)','Read the database’s log and publish from it. The same idea as the outbox relay, without the polling.']]},
+ duplicates:{
+  idem:['✓','Payments records the IDs it has processed and skips a resend. At-least-once delivery plus an idempotent consumer: each order is charged once. Record the key in the same transaction as the effect, or pass it to the payment provider as an Idempotency-Key.'],
+  dlq:['✓','After 3 failed tries the poison message is moved aside, and the queue keeps flowing.']},
+ metastable:{
+  noretry:['✓','Turn retries off and the load drops back under capacity once the spike ends. A thought experiment: users retry by reloading. The real levers are retry budgets, backoff with jitter and admission control.'],
+  shed:['✓','Shedding load breaks the loop: drop below capacity for a moment and the retries drain away.'],
+  _note:'Slack 2-22-22 was a cache loop, not retries: empty caches sent an expensive query to the database and the caches could not refill. Slack’s clients already backed off with jitter, so turning retries off would not have saved them.'},
+};
+
+/* Real outages per scene: excerpts from the talk's research page (presentation-deep-issue), each linking its source. */
+const REAL={"herd-7am": {"h": "Everything starts at the same moment", "c": [{"org": "Microsoft Azure", "date": "Sep 30, 2026", "title": "Resumed gateway updates swamp Azure's networking control plane", "text": "Azure had temporarily paused operating system updates for a group of its networking gateways. When the pause expired, a large number of updates restarted within a short period, and the restarting gateways all asked a shared regional control plane for their configuration. A recent change had already made each of those requests slower, so the control plane was overwhelmed region after region. Management operations for ExpressRoute, VPN Gateway, Application Gateway, Azure Firewall and other networking services failed, and some ExpressRoute gateways lost connectivity.", "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=7Q30-010", "pub": "Microsoft Azure status history"}]}, "retry-storm": {"h": "The hiccup ends. The retries don’t.", "c": [{"org": "Amazon Web Services", "date": "Sep 20, 2015", "title": "DynamoDB metadata service held down by retries", "text": "A short network blip caused many DynamoDB storage servers to re-request their configuration from an internal metadata service at the same moment. That service had quietly become too slow as a popular new feature made each server's configuration data larger, so requests timed out, servers retried, and the retries kept it overloaded. Error rates hit about 55%, and services built on DynamoDB, such as SQS, Auto Scaling and CloudWatch, were disrupted.", "url": "https://aws.amazon.com/message/5467D2/", "pub": "Amazon Web Services"}, {"org": "Google (Gmail)", "date": "Jan 24, 2026", "title": "A retry storm overwhelms Gmail's spam checking", "text": "A brief error in one part of Gmail's mail-processing pipeline set off a retry mechanism designed for exactly that kind of hiccup, and the retries overwhelmed Gmail's spam-checking systems for hours. Mail kept arriving, but much of it was not fully classified: users saw warnings that messages had not been scanned for spam, promotional and social labels went missing, and some mail was delayed by up to 10 minutes.", "url": "https://www.google.com/appsstatus/dashboard/incidents/NNnDkY9CJ36annsfytjQ", "pub": "Google Workspace Status Dashboard"}]}, "duplicates": {"h": "One bad message blocks everything", "c": [{"org": "incident.io", "date": "Nov 18, 2022", "title": "One bad queue message crashes incident.io's whole monolith", "text": "incident.io ran its web server, background workers and scheduled jobs in one Go process. One bad message on one of its queues crashed the handler that read it, the crash killed the whole process, and each restart picked up the same message and crashed again.", "url": "https://incident.io/blog/intermittent-downtime", "pub": "incident.io blog, November 2022"}, {"org": "CircleCI", "date": "Nov 8, 2021", "title": "CircleCI changes a field type and its job distributor chokes on old rows", "text": "CircleCI deployed a change to a field's type in the database of the service that hands out work. New work had the new type, old work had the old one, and the distributor stopped at the first record it couldn't read. Rolling back didn't help, because the records written in between were now unreadable.", "url": "https://discuss.circleci.com/t/incident-report-november-8-2021-jobs-stuck-in-a-not-running-state/41890", "pub": "CircleCI Discuss, Nov 11, 2021"}]}, "metastable": {"h": "The trigger is gone. The outage isn’t.", "c": [{"org": "Amazon Web Services", "date": "Sep 20, 2015", "title": "DynamoDB metadata service held down by retries", "text": "A short network blip caused many DynamoDB storage servers to re-request their configuration from an internal metadata service at the same moment. That service had quietly become too slow as a popular new feature made each server's configuration data larger, so requests timed out, servers retried, and the retries kept it overloaded. Error rates hit about 55%, and services built on DynamoDB, such as SQS, Auto Scaling and CloudWatch, were disrupted.", "url": "https://aws.amazon.com/message/5467D2/", "pub": "Amazon Web Services"}, {"org": "Slack", "date": "Feb 22, 2022", "title": "Slack's 2-22-22 cache and database feedback loop", "text": "Slack was upgrading a background service on its servers in stages, and on the third stage this quietly swapped some of its cache servers for empty new ones. With fewer answers in the cache, a normally hidden, expensive database lookup ran far more often and overloaded the database. The cache could not refill, so the system stayed stuck and many users could not connect until engineers throttled traffic and changed the query.", "url": "https://slack.engineering/slacks-incident-on-2-22-22/", "pub": "Slack Engineering"}, {"org": "Facebook", "date": "Sep 23, 2010", "title": "Facebook's cache-invalidation feedback loop", "text": "An automated system meant to repair bad configuration values in cache saw a new value, written to the persistent store, as invalid. Every client tried to fix it by fetching the value again from the database, the database cluster was buried under the queries, and every error made clients delete the cache key and query again. Facebook had to stop all traffic to that database cluster, which meant turning the site off.", "url": "https://engineering.fb.com/2010/09/23/uncategorized/more-details-on-today-s-outage/", "pub": "Facebook Engineering (Robert Johnson), Sept 23, 2010"}]}};
+
+/* ---------- presenter link: one window shows the stage, the other drives it ---------- */
+const MODE=(()=>{const m=/^#(audience|presenter)\b/.exec(location.hash);if(m)window.name='hib-'+m[1];return(/^hib-(audience|presenter)$/.exec(window.name)||[])[1]||''})();
+const P=MODE==='presenter';
+const link=(()=>{const seen=new Set(),peers=new Set(),hs=[];let bc=null;
+  try{bc=new BroadcastChannel('how-it-breaks')}catch(e){}
+  try{if(opener)peers.add(opener)}catch(e){}
+  const recv=m=>{if(!m||!m.hib||seen.has(m.id))return;if(seen.size>2000)seen.clear();seen.add(m.id);hs.forEach(f=>f(m))};
+  if(bc)bc.onmessage=e=>recv(e.data);
+  addEventListener('message',e=>{if(e.data&&e.data.hib){if(e.source&&e.source!==window)peers.add(e.source);recv(e.data)}});
+  return{send(m){m.hib=1;m.from=MODE;m.id=Math.random().toString(36).slice(2);try{bc&&bc.postMessage(m)}catch(e){}
+    peers.forEach(w=>{try{w.postMessage(m,'*')}catch(e){peers.delete(w)}})},
+   on(f){hs.push(f)},add(w){if(w)peers.add(w)}}})();
+
+/* ---------- runtime ---------- */
+const tops=scenes.map((d,i)=>d.under?-1:i).filter(i=>i>=0);
+const topOf=i=>scenes[i].under?scenes.findIndex(d=>d.key===scenes[i].under):i;
+function goTop(dir){const t=tops.indexOf(topOf(cur));load(tops[(t+dir+tops.length)%tops.length])}
+function goStory(dir){if(dir>0){const n=scenes[cur+1];if(n&&n.under===scenes[topOf(cur)].key)load(cur+1)}else if(scenes[cur].under)load(cur-1)}
+function load(i,keep){
+  cur=(i+scenes.length)%scenes.length;const d=scenes[cur];
+  Object.values(layers).forEach(l=>l.replaceChildren());
+  timers=[];parts=[];nodes={};stats={};statsDirty=true;clock=0;api.s={};lastPop={};
+  if(!keep){on={};(d.toggles||[]).forEach(t=>on[t.k]=!!t.def)}
+  (d.sliders||[]).forEach(t=>{if(vals[t.k]===undefined)vals[t.k]=t.def});
+  $('#seg').textContent=d.seg;$('#title').textContent=d.title;$('#say').textContent=d.say||'';$('#foot').textContent=d.foot||'';
+  document.querySelectorAll('#tabs button').forEach((b,j)=>b.setAttribute('aria-current',j===cur));
+  renderButtons();api.status('','');if(!P)d.build(api);drawNotes();showReal(false);$('#realbtn').disabled=!REAL[d.key];$('#realbtn').title=REAL[d.key]?'':'No public incident matches this exact problem';
+  try{history.replaceState(null,'','#'+d.key)}catch(e){}
+}
+const TK=['Q','W','E'],AK=['A','S','D'];
+let lastSync=0,lastSnap='',seenAt=-1e9,lastHello=-1e9;
+const snapshot=()=>({t:'state',real:realOn,cur,on:{...on},vals:{...vals},playing,stats,say:$('#say').textContent,pill:{text:$('#pill').textContent,tone:$('#pill').className}});
+function setLink(){const ok=performance.now()-seenAt<3000,l=$('#link');
+  l.textContent=ok?'● Audience screen connected':'○ No audience screen yet: press “Open the audience screen”';l.className='linkst '+(ok?'ok':'bad')}
+function fixItems(d){return[...(d.groups||[]).flatMap(g=>g.items).filter(x=>x.toggle),...(d.toggles||[]).map((t,i)=>({...t,key:TK[i]})),...(d.actions||[]).map((t,i)=>({...t,key:AK[i]}))]}
+function drawNotes(){if(!P)return;const d=scenes[cur],H=HINTS[d.key]||{},ol=$('#hints');ol.replaceChildren();
+  fixItems(d).filter(x=>H[x.k]).forEach(x=>{const [m,why]=H[x.k],li=document.createElement('li'),sp=document.createElement('span'),b=document.createElement('b'),kb=document.createElement('kbd'),p=document.createElement('p'),dv=document.createElement('div');
+    sp.className='m '+(m==='✓'?'ok':m==='✗'?'bad':'warn');sp.textContent=m;b.textContent=x.label;kb.textContent=x.key;p.textContent=why;dv.append(b,kb);
+    li.className=on[x.k]?'on':'';li.append(sp,dv,p);ol.appendChild(li)});
+  (H._more||[]).forEach(([m,label,why])=>{const li=document.createElement('li'),sp=document.createElement('span'),b=document.createElement('b'),p=document.createElement('p');
+    sp.className='m '+(m==='✓'?'ok':m==='✗'?'bad':'warn');sp.textContent=m;b.textContent='If the room says: '+label;p.textContent=why;li.append(sp,b,p);ol.appendChild(li)});
+  const R0=REAL[d.key];$('#dial').textContent=(H._dial?'Slider: '+H._dial:'')+`${H._dial?'  ·  ':''}`+(R0?`X shows: ${R0.c.map(c=>c.org+' '+c.date.slice(-4)).join(', ')}`:'X: no public incident matches this exact problem, so there are no cards.')+(H._note?'  ·  Note: '+H._note:'')}
+function renderChips(){const d=scenes[cur],c=$('#chips');c.replaceChildren();
+  (d.sliders||[]).forEach(t=>{const e=document.createElement('span');e.className='dial';e.textContent=`${t.label}: ${t.show?t.show(vals[t.k]):vals[t.k]+(t.unit||'')}`;c.appendChild(e)});
+  fixItems(d).filter(x=>on[x.k]).forEach(x=>{const e=document.createElement('span');e.textContent=x.label;c.appendChild(e)})}
+function renderButtons(){const d=scenes[cur];
+  const sl=$('#sliders');sl.replaceChildren();$('#sldwrap').hidden=!(d.sliders||[]).length;
+  (d.sliders||[]).forEach(t=>{const lb=document.createElement('label'),sp=document.createElement('span'),o=document.createElement('output'),r=document.createElement('input');
+    sp.textContent=t.label;r.type='range';r.min=t.min;r.max=t.max;r.step=t.step;r.value=vals[t.k];r.id='sld-'+t.k;
+    const sh=()=>o.textContent=t.show?t.show(vals[t.k]):vals[t.k]+(t.unit||'');sh();
+    r.oninput=()=>{vals[t.k]=+r.value;sh();if(P)return link.send({t:'slide',k:t.k,v:vals[t.k]});d.onSlide&&d.onSlide(t.k,api)};lb.append(sp,o,r);sl.appendChild(lb)});
+  const tg=$('#toggles');tg.replaceChildren();$('#togwrap').hidden=!(d.toggles||[]).length;
+  (d.toggles||[]).forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.id='tog-'+t.k;
+    b.setAttribute('aria-pressed',!!on[t.k]);b.innerHTML=`<span></span><kbd>${TK[i]}</kbd>`;b.firstChild.textContent=t.label;
+    b.onclick=()=>toggle(i);tg.appendChild(b)});
+  if(MODE==='audience')renderChips();if(P)drawNotes();
+  const ac=$('#actions');ac.replaceChildren();$('#actwrap').hidden=!(d.actions||[]).length;
+  (d.actions||[]).forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.id='act-'+t.k;
+    b.innerHTML=`<span></span><kbd>${AK[i]}</kbd>`;b.firstChild.textContent=t.label;b.onclick=()=>P?link.send({t:'key',k:AK[i]}):t.fn(api);ac.appendChild(b)});
+  const gw=$('#groups');gw.replaceChildren();gw.hidden=!d.groups;
+  (d.groups||[]).forEach(g=>{const w=document.createElement('div'),h=document.createElement('h2'),bx=document.createElement('div');
+    h.textContent=g.title;bx.className='btns compact';
+    g.items.forEach(it=>{const b=document.createElement('button');b.type='button';b.id='grp-'+it.k;b.innerHTML='<span></span><kbd></kbd>';
+      b.firstChild.textContent=it.label;b.lastChild.textContent=it.key;if(it.toggle)b.setAttribute('aria-pressed',!!on[it.k]);
+      b.onclick=()=>groupAct(it);bx.appendChild(b)});
+    w.append(h,bx);gw.appendChild(w)});
+}
+function groupAct(it){if(P)return link.send({t:'key',k:it.key});if(it.toggle){on[it.k]=!on[it.k];renderButtons();scenes[cur].onToggle(it.k,api)}else it.fn(api)}
+function toggle(i){if(P)return link.send({t:'key',k:TK[i]});const d=scenes[cur],t=(d.toggles||[])[i];if(!t)return;on[t.k]=!on[t.k];
+  if(t.rebuild)load(cur,true);else{renderButtons();d.onToggle&&d.onToggle(t.k,api)}}
+function renderStats(){if(!statsDirty)return;statsDirty=false;const dl=$('#stats');dl.replaceChildren();
+  for(const k in stats){const s=stats[k],div=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=s.label;dd.textContent=s.value;dd.className=s.tone||'';div.append(dt,dd);dl.appendChild(div)}}
+function frame(now){const dt=Math.min(64,now-last);last=now;
+  if(MODE==='audience'&&now-lastSync>200){lastSync=now;const m=snapshot(),j=JSON.stringify(m);if(j!==lastSnap){lastSnap=j;link.send(m)}}
+  if(P&&now-seenAt>3000&&now-lastHello>2000){lastHello=now;link.send({t:'hello'});setLink()}
+  if(playing&&!P){clock+=dt;
+    if(timers.length){const due=[];timers=timers.filter(t=>t.t<=clock?(due.push(t),false):true);due.sort((x,y)=>x.t-y.t).forEach(t=>t.fn())}
+    for(let i=parts.length-1;i>=0;i--){const p=parts[i],u=(clock-p.t0)/p.dur;
+      if(u>=1){p.el.remove();parts.splice(i,1);p.cb&&p.cb();continue}
+      if(u<0){p.el.style.visibility='hidden';continue}
+      p.el.style.visibility='';const e=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+      p.el.setAttribute('cx',p.x0+(p.x1-p.x0)*e);p.el.setAttribute('cy',p.y0+(p.y1-p.y0)*e)}
+    for(const id in nodes){const n=nodes[id];if(!n.cap)continue;const r=api.load(id),ratio=r/n.cap;
+      n.mf.setAttribute('width',n.w*Math.min(ratio,1.6)/1.6);n.mf.setAttribute('class','mfill'+(ratio>1?' bad':ratio>.7?' warn':''));
+      n.mx.textContent=`${r}/s · capacity ${n.cap}/s`;n.state('hot',ratio>1)}
+    const d=scenes[cur];d.frame&&d.frame(api);
+  }
+  renderStats();requestAnimationFrame(frame)}
+function setPlay(v){playing=v;$('#play').textContent=v?'Pause':'Play'}
+
+const tabs=$('#tabs');
+scenes.forEach((d,i)=>{const b=document.createElement('button');b.type='button';b.id='tab-'+d.key;b.innerHTML=`<b>${d.under?'↓':tops.indexOf(i)+1}</b><span></span>`;b.lastChild.textContent=d.tab;b.onclick=()=>P?link.send({t:'scene',i}):load(i);tabs.appendChild(b)});
+$('#play').onclick=()=>P?link.send({t:'key',k:' '}):setPlay(!playing);
+$('#restart').onclick=()=>P?link.send({t:'key',k:'r'}):load(cur,true);
+const fs=()=>{const m=$('#show');if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else if(m.requestFullscreen)m.requestFullscreen().catch(()=>{})};
+$('#fs').onclick=fs;
+$('#realbtn').onclick=()=>P?link.send({t:'key',k:'x'}):showReal(!realOn);
+let realOn=false;
+function showReal(v){realOn=!!v;const el=$('#real'),R0=REAL[scenes[cur].key];$('#realbtn').setAttribute('aria-pressed',realOn);
+  if(!realOn||!R0){realOn=false;el.hidden=true;el.replaceChildren();$('#realbtn').setAttribute('aria-pressed',false);return}
+  el.replaceChildren();const k=document.createElement('p'),h=document.createElement('h2'),g=document.createElement('div');
+  k.className='rk';k.textContent='It happened to them';h.className='rh';h.textContent=R0.h;g.className='cards';
+  R0.c.forEach(c=>{const a=document.createElement('article'),o=document.createElement('div'),w=document.createElement('div'),t=document.createElement('p'),x=document.createElement('p'),l=document.createElement('a');
+    o.className='org';o.textContent=c.org;w.className='when';w.textContent=c.date;t.className='ttl';t.textContent=c.title;x.className='txt';x.textContent=c.text;
+    l.href=c.url;l.target='_blank';l.rel='noopener';l.textContent=c.url.replace(/^https?:\/\/(www\.)?/,'');l.title=c.pub;a.append(o,w,t,x,l);g.appendChild(a)});
+  el.append(k,h,g);el.hidden=false}
+function handleKey(k){
+  if(k==='x'||k==='X')return showReal(!realOn);
+  if(k==='Escape'&&realOn)return showReal(false);
+  if(k==='ArrowRight')goTop(1);else if(k==='ArrowLeft')goTop(-1);
+  else if(k==='ArrowDown')goStory(1);else if(k==='ArrowUp')goStory(-1);
+  else if(k===' ')setPlay(!playing);
+  else if(k==='r'||k==='R')load(cur,true);else if(k==='f'||k==='F')fs();
+  else if(/^[1-9]$/.test(k)&&tops[+k-1]!==undefined)load(tops[+k-1]);
+  else{const u=k.toUpperCase(),g=(scenes[cur].groups||[]).flatMap(x=>x.items).find(x=>x.key===u);if(g)return groupAct(g);const ti=TK.indexOf(u),ai=AK.indexOf(u);if(ti>=0)toggle(ti);else if(ai>=0){const a=(scenes[cur].actions||[])[ai];a&&a.fn(api)}}}
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.target&&e.target.type==='range'&&/^Arrow|^Home$|^End$|^Page/.test(e.key))return;const k=e.key;
+  if(k===' '||k==='ArrowDown'||k==='ArrowUp')e.preventDefault();
+  if(P){if(k!=='f'&&k!=='F'&&k.length<=10)link.send({t:'key',k});return}
+  handleKey(k)});
+const start=scenes.findIndex(d=>d.key===location.hash.replace(/^#((audience|presenter)\/?)?/,''));
+if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!MODE)setPlay(false);
+if(MODE)document.body.classList.add(MODE);
+$('#notes').hidden=!P;
+if(P)$('.keys').textContent='← → scene · ↓ ↑ story · 1–7 jump · X real outages · Space pause · R restart · F full screen (press it in the audience window)';
+$('#pv').textContent=P?'Open the audience screen':'Presenter view';
+$('#pv').onclick=()=>{const w=window.open(location.href.split('#')[0]+'#audience/'+scenes[cur].key,'hib-audience');link.add(w);
+  if(!P){window.name='hib-presenter';location.hash='presenter/'+scenes[cur].key;location.reload()}};
+if(MODE==='audience')link.on(m=>{if(m.from!=='presenter')return;
+  if(m.t==='hello')lastSnap='';
+  else if(m.t==='key')handleKey(m.k);
+  else if(m.t==='scene')load(m.i);
+  else if(m.t==='slide'&&m.k in vals){vals[m.k]=m.v;renderButtons();const d=scenes[cur];d.onSlide&&d.onSlide(m.k,api)}});
+if(P)link.on(m=>{if(m.from!=='audience'||m.t!=='state')return;seenAt=performance.now();setLink();
+  const moved=m.cur!==cur;if(moved)load(m.cur);
+  const flipped=JSON.stringify(m.on)!==JSON.stringify(on),slid=Object.keys(m.vals).some(k=>vals[k]!==m.vals[k]);on=m.on;vals=m.vals;
+  if(moved||flipped||(slid&&!(document.activeElement&&document.activeElement.type==='range')))renderButtons();
+  if($('#say').textContent!==m.say)$('#say').textContent=m.say;
+  const mi=$('#mirror');if(mi.textContent!==m.pill.text)mi.textContent=m.pill.text;mi.className=m.pill.tone;
+  stats=m.stats;statsDirty=true;setPlay(m.playing);$('#realbtn').setAttribute('aria-pressed',!!m.real)});
+load(start<0?0:start);
+addEventListener('hashchange',()=>{const j=scenes.findIndex(d=>'#'+d.key===location.hash);if(j>=0&&j!==cur)load(j)});
+requestAnimationFrame(t=>{last=t;frame(t)});
+</script>

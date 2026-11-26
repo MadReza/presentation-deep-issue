@@ -1,0 +1,697 @@
+<title>Real Outages</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: a presenter's console. A 16:9 stage carries the animation; a narrow side rail carries the fixes the room proposes and the live numbers. */
+:root{
+  --bg:#EEF2F5; --panel:#FFFFFF; --ink:#13212B; --muted:#56677A; --line:#C3CED7; --node:#FFFFFF;
+  --req:#2F6BDB; --ok:#1E8A5A; --bad:#D23A2A; --warn:#B26A00; --cut:#9AA7B2; --evt:#7A4FD6;
+  --display:"Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",ui-sans-serif,system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D151B; --panel:#131E26; --ink:#E6EDF2; --muted:#8C9DAA; --line:#2A3A46; --node:#16232D;
+  --req:#6E9EFF; --ok:#3FC488; --bad:#FF6A55; --warn:#F2A93B; --cut:#5E6E7A; --evt:#B394FF; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0D151B; --panel:#131E26; --ink:#E6EDF2; --muted:#8C9DAA; --line:#2A3A46; --node:#16232D;
+  --req:#6E9EFF; --ok:#3FC488; --bad:#FF6A55; --warn:#F2A93B; --cut:#5E6E7A; --evt:#B394FF; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:12px}
+.brand{font:800 22px/1 var(--display);letter-spacing:-.01em}
+.brand span{font:500 12px var(--mono);color:var(--muted);margin-left:8px;letter-spacing:.04em;text-transform:uppercase}
+nav{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+button{font:700 14px var(--body);color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--req);outline-offset:2px}
+nav button b{font:500 12px var(--mono);color:var(--muted);margin-right:6px}
+nav button[aria-current="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+nav button[aria-current="true"] b{color:var(--bg)}
+.ctl{display:flex;gap:6px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start;background:var(--bg)}
+main:fullscreen{padding:16px;align-items:center}
+.stagewrap{position:relative;min-width:0;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;overflow:hidden}
+#stage{display:block;width:100%;height:auto;aspect-ratio:16/9}
+#pill{position:absolute;top:12px;left:12px;font:700 15px var(--body);padding:6px 12px;border-radius:999px;background:var(--bg);border:1.5px solid var(--line)}
+#pill.ok{color:var(--ok);border-color:var(--ok)} #pill.bad{color:var(--bad);border-color:var(--bad)} #pill.warn{color:var(--warn);border-color:var(--warn)}
+.side{min-width:0;display:flex;flex-direction:column;gap:14px}
+.seg{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
+h1{font:800 34px/1.05 var(--display);margin:0;text-wrap:balance;letter-spacing:-.015em}
+#say{margin:0;color:var(--ink)}
+h2{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.btns{display:flex;flex-direction:column;gap:6px}
+.btns button{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:10px 12px;font-size:16px}
+.btns button kbd{font:500 12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.btns button[aria-pressed="true"]{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+.btns button[aria-pressed="true"]::after{content:"on";font:500 12px var(--mono);color:var(--ok);margin-left:auto;margin-right:10px;order:1}
+.btns button kbd{order:2}
+dl{margin:0;display:grid;gap:8px}
+dl div{display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:6px}
+dt{font-size:13px;color:var(--muted)}
+dd{margin:0;font:500 22px var(--mono);font-variant-numeric:tabular-nums}
+dd.ok{color:var(--ok)} dd.bad{color:var(--bad)} dd.warn{color:var(--warn)}
+.keys{font:500 12px var(--mono);color:var(--muted);margin:0}
+.note-line{font-size:13px;color:var(--muted);margin:0}
+.sld{display:flex;flex-direction:column;gap:10px}
+.sld label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:15px}
+.sld output{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
+.sld input{grid-column:1/-1;width:100%;accent-color:var(--req)}
+#groups{display:flex;flex-direction:column;gap:10px}
+.btns.compact{gap:3px}.btns.compact button{padding:5px 10px;font-size:14px}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}h1{font-size:28px}}
+/* Two screens: the audience window shows only the show; the presenter window holds the controls and the cheat sheet. */
+body.audience nav,body.audience #realbtn,body.audience #play,body.audience #restart,body.audience #pv,
+body.audience #sldwrap,body.audience #togwrap,body.audience #actwrap,body.audience #groups,body.audience .keys{display:none!important}
+#chips{display:flex;flex-wrap:wrap;gap:6px}#chips:empty{display:none}
+#chips span{font:700 14px var(--body);padding:4px 10px;border-radius:999px;border:1.5px solid var(--ok);color:var(--ok)}
+#chips span.dial{border-color:var(--line);color:var(--ink)}
+#notes{min-width:0;display:flex;flex-direction:column;gap:14px;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:18px 20px}
+body.presenter .stagewrap,#notes[hidden]{display:none}
+.linkst{margin:0;font:500 13px var(--mono);color:var(--muted)}.linkst.ok{color:var(--ok)}.linkst.bad{color:var(--bad)}
+#mirror{align-self:flex-start;font:700 17px var(--body);padding:6px 14px;border-radius:999px;background:var(--bg);border:1.5px solid var(--line)}
+#mirror:empty{display:none}#mirror.ok{color:var(--ok);border-color:var(--ok)}#mirror.bad{color:var(--bad);border-color:var(--bad)}#mirror.warn{color:var(--warn);border-color:var(--warn)}
+#hints{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+#hints li{display:grid;grid-template-columns:28px 1fr;gap:2px 10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px}
+#hints li.on{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+#hints .m{font:800 22px/1 var(--display);grid-row:span 2}#hints .m.ok{color:var(--ok)}#hints .m.bad{color:var(--bad)}#hints .m.warn{color:var(--warn)}
+#hints b{font-size:17px}#hints kbd{font:500 12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin-left:8px}
+#hints p{margin:0;color:var(--muted)}
+#dial{margin:0;color:var(--ink)}#dial:empty{display:none}
+/* Real outages: an overlay on the stage, so the audience sees it on the projector. */
+.stagewrap{container-type:inline-size}
+#real{position:absolute;inset:0;background:var(--bg);padding:3.2cqw 3.4cqw;display:flex;flex-direction:column;gap:1.6cqw;overflow:auto}
+#real[hidden]{display:none}
+#real .rk{font:500 1.05cqw var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0}
+#real h2.rh{font:800 3.2cqw/1.05 var(--display);color:var(--ink);letter-spacing:-.015em;text-transform:none;margin:0}
+#real .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:1.6cqw;flex:1;min-height:0}
+#real article{display:flex;flex-direction:column;gap:.8cqw;background:var(--panel);border:1.5px solid var(--line);border-top:.45cqw solid var(--bad);border-radius:12px;padding:1.6cqw;opacity:0;animation:cardin .5s ease-out forwards}
+#real article:nth-child(2){animation-delay:.25s}#real article:nth-child(3){animation-delay:.5s}
+@keyframes cardin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+#real .org{font:800 2cqw/1.1 var(--display);color:var(--ink)}
+#real .when{font:500 1.05cqw var(--mono);color:var(--muted)}
+#real .ttl{font:700 1.35cqw/1.3 var(--body);color:var(--ink);margin:0}
+#real .txt{font:400 1.2cqw/1.45 var(--body);color:var(--ink);margin:0;flex:1}
+#real a{font:500 .95cqw/1.35 var(--mono);color:var(--req);word-break:break-all;text-decoration:none}
+#real a:hover{text-decoration:underline}
+@media (prefers-reduced-motion:reduce){#real article{animation:none;opacity:1}}
+#realbtn[aria-pressed="true"]{background:var(--ink);color:var(--bg)}#realbtn:disabled{opacity:.4;cursor:not-allowed}
+/* stage */
+.edge{stroke:var(--line);stroke-width:3}
+.edge.dashed{stroke-dasharray:10 8}
+.shape{fill:var(--node);stroke:var(--ink);stroke-width:2.5}
+.k-cache .shape{stroke:var(--req);stroke-dasharray:8 6}
+.k-dot .shape{fill:var(--line);stroke:none}
+.hot .shape{stroke:var(--bad);stroke-width:5}
+.down .shape{stroke:var(--bad);stroke-width:4;stroke-dasharray:8 6;fill:var(--bg)}.down .nlabel{fill:var(--muted)}
+.ok .shape{stroke:var(--ok);stroke-width:4}
+.crash .shape{animation:crash .9s ease-out}
+@keyframes crash{0%,40%{fill:var(--bad)}100%{fill:var(--node)}}
+.nlabel{font:700 30px var(--body);fill:var(--ink);text-anchor:middle}
+.nsub{font:400 21px var(--body);fill:var(--muted);text-anchor:middle}
+.mtrack{fill:var(--line)} .mfill{fill:var(--ok)} .mfill.warn{fill:var(--warn)} .mfill.bad{fill:var(--bad)}
+.mtick{stroke:var(--ink);stroke-width:2}
+.mtext{font:500 19px var(--mono);fill:var(--muted);text-anchor:end}
+.p{stroke:var(--node);stroke-width:1.5}
+.p.req{fill:var(--req)} .p.ok{fill:var(--ok)} .p.bad{fill:var(--bad)} .p.retry{fill:var(--warn)} .p.evt{fill:var(--evt)} .p.cut{fill:var(--cut)}
+.pop{font:700 24px var(--body);text-anchor:middle;fill:var(--ink);animation:rise 1.8s ease-out forwards}
+.pop.ok{fill:var(--ok)} .pop.bad{fill:var(--bad)} .pop.warn{fill:var(--warn)}
+@keyframes rise{0%{opacity:0;transform:translateY(10px)}12%{opacity:1;transform:translateY(0)}75%{opacity:1}100%{opacity:0;transform:translateY(-26px)}}
+.note{font:400 21px var(--body);fill:var(--muted)}
+.note.l{text-anchor:start} .note.m{text-anchor:middle}
+.big{font:800 26px var(--display);fill:var(--ink)}
+.slotname{font:500 19px var(--mono);fill:var(--ink)}
+.slotbar{fill:var(--line)} .slotfill{fill:var(--ok)} .slotfill.exp{fill:var(--bad)}
+.row{font:500 20px var(--mono);fill:var(--ink)} .row.dup{fill:var(--bad)}
+.grid{stroke:var(--line);stroke-width:1.5}
+.cap{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:12 8}
+.axis{font:500 18px var(--mono);fill:var(--muted);text-anchor:end}
+.line-off{fill:none;stroke:var(--bad);stroke-width:5;stroke-linejoin:round}
+.line-good{fill:none;stroke:var(--ok);stroke-width:5;stroke-linejoin:round}
+.spike{fill:var(--warn);opacity:.16}
+.route{fill:none;stroke:var(--evt);stroke-width:7;stroke-linejoin:round;stroke-linecap:round;animation:route 1.4s ease-out forwards}.route.skip{stroke-dasharray:2 12}
+@keyframes route{0%{opacity:.8}100%{opacity:0}}
+.card{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.cardh{font:500 17px var(--mono);fill:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.code{font:500 20px var(--mono);fill:var(--ink);white-space:pre}.code.bad{fill:var(--bad)}.code.ok{fill:var(--ok)}
+.logq{font:500 18px var(--mono);fill:var(--muted);white-space:pre}.logq.bad{fill:var(--bad)}.logq.good{fill:var(--ok)}
+.watch{font:700 44px var(--mono);fill:var(--ink)} .watch.bad{fill:var(--bad)} .watch.ok{fill:var(--ok)}
+.panelbox{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.ptitle{font:800 24px var(--display);fill:var(--ink)}.ptitle.big2{font-size:30px}
+.pmetric{font:400 19px var(--body);fill:var(--ink)}.storyline{font:400 25px var(--body);fill:var(--ink)} .pmono{font:500 15px var(--mono);fill:var(--ink)}
+.pval{font:500 22px var(--mono);fill:var(--ink)} .pval.ok{fill:var(--ok)} .pval.bad{fill:var(--bad)}
+.pverdict{font:700 24px var(--body);fill:var(--ink)}
+.tb-app{fill:var(--cut)} .tb-net{fill:var(--warn)} .tb-db{fill:var(--ok)}
+.cmark{font:700 22px var(--body);fill:var(--muted)} .cmark.ok{fill:var(--ok)} .cmark.bad{fill:var(--bad)} .cmark.warn{fill:var(--warn)}
+.ctext{font:700 19px var(--body);fill:var(--ink)} .csub{font:400 16px var(--body);fill:var(--muted)}
+@media (prefers-reduced-motion:reduce){.pop{animation-duration:.01s;opacity:1}.crash .shape{animation:none}}
+
+/* Audience screen: give the stage more width and keep evidence text readable on a projector. */
+body.audience main{grid-template-columns:minmax(0,1fr) 250px}
+body.audience h1{font-size:26px}body.audience #say{font-size:15px}body.audience dd{font-size:19px}
+.pmono{font-size:17px}.csub{font-size:17px}.axis{font-size:20px}.pmetric{font-size:21px}
+#real .txt{font-size:1.35cqw}#real a{font-size:1.05cqw}
+</style>
+
+<header class="bar">
+  <div class="brand">Real Outages<span>sample · /dev/mtl 2026</span></div>
+  <nav id="tabs" aria-label="Scenes"></nav>
+  <div class="ctl">
+    <button id="play" type="button">Pause</button>
+    <button id="restart" type="button">Restart</button>
+    <button id="fs" type="button">Full screen</button>
+    <button id="realbtn" type="button" aria-pressed="false">Source <kbd>X</kbd></button>
+    <button id="pv" type="button">Presenter view</button>
+  </div>
+</header>
+<main id="show">
+  <section id="notes" hidden>
+    <p class="linkst" id="link"></p>
+    <div id="mirror"></div>
+    <div><h2>Beats · what to ask the room</h2><ol id="hints"></ol></div>
+    <p id="dial"></p>
+  </section>
+  <section class="stagewrap">
+    <svg id="stage" viewBox="0 0 1600 900" role="img" aria-label="Animated diagram"></svg>
+    <div id="pill"></div>
+    <div id="real" hidden></div>
+  </section>
+  <aside class="side">
+    <div><p class="seg" id="seg"></p><h1 id="title"></h1></div>
+    <div id="chips"></div>
+    <p id="say"></p>
+    <div id="sldwrap"><h2>Dial it in</h2><div class="sld" id="sliders"></div></div>
+    <div id="togwrap"><h2>The room's fix</h2><div class="btns" id="toggles"></div></div>
+    <div id="actwrap"><h2>Make it happen</h2><div class="btns" id="actions"></div></div>
+    <div id="groups"></div>
+    <dl id="stats"></dl>
+    <p class="note-line" id="foot"></p>
+    <p class="keys">← → incident · N next beat · B back · 1–9, 0 jump · X source · Space pause · R restart · F full screen</p>
+  </aside>
+</main>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const $=s=>document.querySelector(s);
+const mk=(tag,attrs,parent)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e};
+const rand=(a,b)=>a+Math.random()*(b-a);
+const svg=$('#stage');
+const layers={};['edges','parts','nodes','fx'].forEach(n=>layers[n]=mk('g',{},svg));
+
+let clock=0,playing=true,last=performance.now(),cur=0;
+let vals={},timers=[],parts=[],nodes={},stats={},on={},statsDirty=true,lastPop={};
+
+const api={
+  s:{},
+  get on(){return on},
+  clock:()=>clock,
+  node(id,x,y,label,o={}){
+    const k=o.kind||'box';
+    const w=o.w||({person:92,dot:24,db:230}[k]||260), h=o.h||({person:92,dot:24,db:140}[k]||110);
+    const g=mk('g',{class:'node k-'+k},layers.nodes);
+    if(k==='person'||k==='dot')mk('circle',{cx:x,cy:y,r:w/2,class:'shape'},g);
+    else if(k==='db'){const t=y-h/2+16,b=y+h/2-16;
+      mk('path',{d:`M${x-w/2},${t} V${b} A${w/2},16 0 0 0 ${x+w/2},${b} V${t}`,class:'shape'},g);
+      mk('ellipse',{cx:x,cy:t,rx:w/2,ry:16,class:'shape'},g);}
+    else mk('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:14,class:'shape'},g);
+    const ly=o.ly??(k==='person'?y+w/2+36:k==='db'?y+12:y+(o.sub!==undefined?-4:10));
+    if(label){const t=mk('text',{x,y:ly,class:'nlabel'},g);t.textContent=label}
+    let st=null;
+    const n={id,x,y,w,h,g,kind:k,cap:o.cap||0,hits:[]};
+    n.sub=s=>{if(!st)st=mk('text',{x,y:ly+30,class:'nsub'},g);if(st.textContent!==s)st.textContent=s};
+    if(o.sub!==undefined)n.sub(o.sub);
+    n.state=(c,v)=>g.classList.toggle(c,!!v);
+    n.flash=c=>{g.classList.remove(c);g.getBoundingClientRect();g.classList.add(c);setTimeout(()=>g.classList.remove(c),900)};
+    if(o.cap){const my=y+h/2+16;
+      mk('rect',{x:x-w/2,y:my,width:w,height:12,rx:6,class:'mtrack'},g);
+      n.mf=mk('rect',{x:x-w/2,y:my,width:0,height:12,rx:6,class:'mfill'},g);
+      const tx=x-w/2+w/1.6;mk('line',{x1:tx,x2:tx,y1:my-5,y2:my+17,class:'mtick'},g);
+      n.mx=mk('text',{x:x+w/2,y:my+40,class:'mtext'},g);}
+    nodes[id]=n;return n;
+  },
+  edge(a,b,o={}){const A=nodes[a],B=nodes[b];return mk('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,class:'edge'+(o.dashed?' dashed':'')},layers.edges)},
+  send(a,b,o={}){
+    const A=typeof a==='string'?nodes[a]:a,B=typeof b==='string'?nodes[b]:b;
+    const dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy)||1,off=o.spread?rand(-o.spread,o.spread):0;
+    const px=-dy/len*off,py=dx/len*off;
+    const el=mk('circle',{r:o.r||9,class:'p '+(o.cls||'req'),cx:A.x+px,cy:A.y+py},layers.parts);
+    parts.push({el,x0:A.x+px,y0:A.y+py,x1:B.x+px,y1:B.y+py,t0:clock+(o.delay||0),dur:o.dur||600,cb:o.cb});
+  },
+  at(ms,fn){timers.push({t:clock+ms,fn})},
+  every(ms,fn){const loop=()=>{fn();api.at(ms,loop)};api.at(ms,loop)},
+  stat(k,label,value,tone=''){const p=stats[k];if(!p||p.value!==value||p.tone!==tone||p.label!==label){stats[k]={label,value,tone};statsDirty=true}},
+  text(x,y,s,cls='note l'){const t=mk('text',{x,y,class:cls},layers.fx);t.textContent=s;return t},
+  pop(id,s,tone=''){
+    const now=performance.now();if(lastPop[id]&&now-lastPop[id]<450)return;lastPop[id]=now;
+    const n=nodes[id];const y=n.kind==='person'?n.y-n.w/2-20:n.y-n.h/2-(n.kind==='db'?8:20);
+    const t=mk('text',{x:n.x,y,class:'pop '+tone},layers.fx);t.textContent=s;setTimeout(()=>t.remove(),1850);
+  },
+  hit(id){nodes[id].hits.push(clock)},
+  load(id){const n=nodes[id];n.hits=n.hits.filter(t=>clock-t<1000);return n.hits.length},
+  say(t){$('#say').textContent=t},
+  status(s,tone){const p=$('#pill');if(p.textContent!==s)p.textContent=s;p.className=tone||''},
+};
+
+/* shared by the investigation scenes: the evidence panel and the case file */
+function caseKit(a,s){
+  const fmt=ms=>ms>=1000?(ms/1000).toFixed(1)+' s':(ms<10?ms.toFixed(1):Math.round(ms))+' ms';
+  const panel=mk('g',{},layers.fx),caseG=mk('g',{},layers.fx);s.case=[];s.seen=new Set();
+  const drawCase=()=>{caseG.replaceChildren();const X=1272;
+   mk('rect',{x:X-12,y:24,width:328,height:852,rx:12,class:'panelbox'},caseG);
+   mk('text',{x:X+8,y:66,class:'ptitle'},caseG).textContent='Case file';
+   s.case.slice(-13).forEach((c,i)=>{const y=112+i*58;
+    mk('text',{x:X+8,y,class:'cmark '+c.tone},caseG).textContent=c.mark;
+    mk('text',{x:X+40,y,class:'ctext'},caseG).textContent=c.text;
+    if(c.sub)mk('text',{x:X+40,y:y+23,class:'csub'},caseG).textContent=c.sub})};
+  const note=(mark,tone,text,sub)=>{s.case.push({mark,tone,text,sub});drawCase()};
+  const box=t=>{panel.replaceChildren();mk('rect',{x:40,y:466,width:1196,height:410,rx:12,class:'panelbox'},panel);mk('text',{x:70,y:510,class:'ptitle'},panel).textContent=t};
+  const row=(y,label,val,tone,pct)=>{mk('text',{x:70,y,class:'pmetric'},panel).textContent=label;mk('text',{x:520,y,class:'pval '+(tone||'')},panel).textContent=val;
+   if(pct!=null){mk('rect',{x:720,y:y-17,width:460,height:18,rx:9,class:'mtrack'},panel);mk('rect',{x:720,y:y-17,width:Math.max(4,460*pct),height:18,rx:9,class:'mfill'},panel)}};
+  const verdict=t=>{mk('text',{x:70,y:830,class:'pverdict'},panel).textContent=t};
+  drawCase();
+  return{fmt,panel,note,box,row,verdict};
+}
+
+/* ---------- scenes ---------- */
+function story(d){return{key:d.key,seg:d.seg,tab:d.tab,title:d.title,say:d.beats[0].say,foot:d.foot,beats:d.beats,
+ groups:[{title:'Tell it',items:[{k:'next',key:'N',label:'Next beat',fn(a){a.s.go(a.s.beat+1)}},{k:'back',key:'B',label:'Previous beat',fn(a){a.s.go(a.s.beat-1)}}]}],
+ build(a){
+  const s=a.s,ed={};s.txt=[];s.flows=[];
+  d.nodes.forEach(n=>a.node(n.id,n.x,n.y,n.label,{...(n.o||{}),sub:n.sub??(n.o&&n.o.sub)}));
+  d.edges.forEach(([x,y,o={}])=>{ed[x+'>'+y]={el:a.edge(x,y,o),at:o.at||0}});
+  const box=mk('g',{},layers.fx);
+  s.go=i=>{i=Math.max(0,Math.min(d.beats.length-1,i));s.beat=i;const b=d.beats[i];
+   d.nodes.forEach(n=>{const N=nodes[n.id],vis=(n.at||0)<=i&&(n.until==null||i<=n.until);N.g.style.display=vis?'':'none';
+    N.state('hot',(b.hot||[]).includes(n.id));N.state('down',(b.down||[]).includes(n.id));N.state('ok',(b.good||[]).includes(n.id));
+    const sub=(b.sub&&n.id in b.sub)?b.sub[n.id]:(n.sub??'');if(sub!==''||n.sub!==undefined||(b.sub&&n.id in b.sub))N.sub(sub)});
+   for(const k in ed)ed[k].el.style.display=ed[k].at<=i?'':'none';
+   s.txt.forEach(t=>t.remove());s.txt=(b.text||[]).map(([x,y,t,c])=>a.text(x,y,t,c||'note m'));
+   box.replaceChildren();mk('rect',{x:40,y:620,width:1520,height:250,rx:12,class:'panelbox'},box);
+   mk('text',{x:72,y:676,class:'ptitle big2'},box).textContent=b.head;
+   (b.lines||[]).forEach((l,j)=>{mk('text',{x:72,y:724+j*44,class:'storyline'},box).textContent=l});
+   mk('text',{x:1528,y:672,class:'axis'},box).textContent=`${i+1} / ${d.beats.length}`;
+   a.say(b.say);a.status(b.pill[0],b.pill[1]);
+   s.flows=(b.flows||[]).map(f=>({f,t:-1e9}));
+   for(const k in stats)delete stats[k];statsDirty=true;(b.stats||[]).forEach(([l,v,t],j)=>a.stat('s'+j,l,v,t||''))};
+  a.every(60,()=>{const now=a.clock();s.flows.forEach(x=>{const[f,t,cls,ms,o]=x.f;if(now-x.t>=ms){x.t=now;a.send(f,t,{cls,spread:14,dur:700,...(o||{})})}})});
+  s.go(0);
+ }}}
+
+const scenes=[
+story({key:'stack-overflow',seg:'Puzzle · Stack Exchange · July 20, 2016',tab:'Stack Overflow',title:'One post took down Stack Overflow',
+ foot:'From Stack Exchange’s own postmortem. Press N for the next beat.',
+ nodes:[{id:'users',x:130,y:300,label:'Users',o:{kind:'person'}},{id:'lb',x:480,y:300,label:'Load balancer',o:{w:240}},
+  {id:'w1',x:880,y:140,label:'Web server',o:{w:230,h:90}},{id:'w2',x:880,y:300,label:'Web server',o:{w:230,h:90}},{id:'w3',x:880,y:460,label:'Web server',o:{w:230,h:90}},
+  {id:'post',x:1330,y:300,label:'Home page list',o:{w:300,h:120},sub:'latest posts'}],
+ edges:[['users','lb'],['lb','w1'],['lb','w2'],['lb','w3'],['w1','post',{dashed:1}],['w2','post',{dashed:1}],['w3','post',{dashed:1}]],
+ beats:[
+  {head:'A normal day',lines:['Users hit the load balancer, which spreads requests across the web servers.','The home page shows a list of the latest posts.'],
+   say:'Stack Overflow, July 20, 2016. Everything is normal.',pill:['Site up','ok'],flows:[['users','lb','req',300],['lb','w1','req',500],['lb','w2','req',500],['lb','w3','req',500]],good:['w1','w2','w3'],
+   ask:'Set the scene. Nothing is wrong yet.'},
+  {head:'Someone posts a lot of spaces',lines:['Someone posts about 20,000 spaces in a row.','The post shows up on the home page.'],
+   say:'A post arrives with about 20,000 spaces in a row. It shows up on the home page.',pill:['Site up','ok'],sub:{post:'20,000 spaces'},hot:['post'],
+   flows:[['users','lb','req',300],['lb','w1','req',500],['lb','w2','req',500],['lb','w3','req',500]],
+   ask:'Ask: is this a problem? It is just text. Detail: the line began “-- play happy sound for player to enjoy”. Postmortem: “For us, the sound was not happy.”'},
+  {head:'Trimming that text is slow',lines:['Every home page view tidies the post by trimming spaces with a regular expression.','The way this regex searches, 20,000 spaces cost about 200 million steps.','So every home page view now takes ages.'],
+   say:'Every home page view trims that post with a regular expression. Why would trimming text be slow?',pill:['Home page crawling','warn'],hot:['w1','w2','w3'],sub:{w1:'CPU high',w2:'CPU high',w3:'CPU high'},
+   flows:[['users','lb','req',300],['w1','post','retry',400],['w2','post','retry',400],['w3','post','retry',400]],
+   ask:'Let them guess. Answer: the regex backtracks, about n²/2 checks. Not “catastrophic” (exponential) backtracking: the postmortem says O(n²). Regex: ^[\\s\\u200c]+|[\\s\\u200c]+$ — the spaces are not at the end, so it backtracks: 20,000 + 19,999 + … + 1.'},
+  {head:'The health check loads the home page',lines:['The load balancer checks each server is alive by loading the home page.','The home page is slow, so it decides every server is dead.','The whole site goes down, though other pages probably still worked.'],
+   say:'The whole site goes down, though every other page would likely have worked. Why?',pill:['Whole site down','bad'],down:['w1','w2','w3'],sub:{w1:'marked unhealthy',w2:'marked unhealthy',w3:'marked unhealthy'},
+   flows:[['users','lb','req',250],['lb','users','bad',350]],
+   ask:'Answer: the health check used the one page that was slow.'},
+  {head:'Fixed in 34 minutes',lines:['10 minutes to find it, 14 to fix it, 10 to roll it out.','The fix: trim the text without a regex.','Afterwards: check the other regexes, and make the health check easy to switch off.'],
+   say:'Found, fixed and rolled out in 34 minutes.',pill:['Back up','ok'],good:['w1','w2','w3'],flows:[['users','lb','req',300],['lb','w1','ok',500],['lb','w2','ok',500],['lb','w3','ok',500]],
+   ask:'Lesson: a health check should not depend on your most expensive page.'}]}),
+
+story({key:'cloudflare-2025',seg:'Puzzle · Cloudflare · November 18, 2025',tab:'Cloudflare',title:'The file that doubled',
+ foot:'From Cloudflare’s own postmortem. Press N for the next beat.',
+ nodes:[{id:'ch',x:180,y:300,label:'ClickHouse',o:{kind:'db'},sub:''},{id:'gen',x:560,y:300,label:'Feature file',o:{w:250},sub:'built every 5 min'},
+  {id:'p1',x:980,y:140,label:'Proxy',o:{w:200,h:90}},{id:'p2',x:980,y:300,label:'Proxy',o:{w:200,h:90}},{id:'p3',x:980,y:460,label:'Proxy',o:{w:200,h:90}},
+  {id:'sites',x:1390,y:300,label:'Websites',o:{kind:'person'}}],
+ edges:[['ch','gen'],['gen','p1'],['gen','p2'],['gen','p3'],['p1','sites'],['p2','sites'],['p3','sites']],
+ beats:[
+  {head:'A file that spots bots',lines:['Every five minutes, Cloudflare builds a file that helps spot bots.','It is sent to every Cloudflare server in the world.','The software that reads it has room for 200 entries. It normally uses about 60.'],
+   say:'Cloudflare’s bot detection runs on a file that is rebuilt every five minutes and sent to every server.',pill:['Traffic flowing','ok'],sub:{gen:'well under 200'},
+   flows:[['gen','p1','evt',1500],['gen','p2','evt',1500],['gen','p3','evt',1500],['p1','sites','ok',400],['p2','sites','ok',400],['p3','sites','ok',400]],
+   ask:'The limit: 200, “well above our current use of ~60 features”. Cloudflare doesn’t say how big the bad file was.'},
+  {head:'11:05 UTC: a database permission change',lines:['A routine change to who can see what in the database.','Nothing breaks.'],
+   say:'11:05 UTC: a database permissions change. Nothing breaks.',pill:['Traffic flowing','ok'],hot:['ch'],sub:{ch:'permissions changed',gen:'well under 200'},
+   flows:[['gen','p1','evt',1500],['gen','p2','evt',1500],['gen','p3','evt',1500],['p1','sites','ok',400],['p2','sites','ok',400],['p3','sites','ok',400]],
+   ask:'Ask: what could a permissions change possibly break? Detail: it made users’ existing access to the underlying r0 tables explicit.'},
+  {head:'Every entry shows up twice',lines:['The query that builds the file now sees each entry twice.','The file doubles in size and goes past the 200 limit.','The newer servers crash on it, and websites behind them show errors.'],
+   say:'Websites behind Cloudflare start returning errors.',pill:['Sites showing errors','bad'],hot:['gen'],down:['p1','p2','p3'],sub:{gen:'over 200 entries',ch:'sees everything twice'},
+   flows:[['ch','gen','bad',700],['gen','p1','bad',1200],['gen','p2','bad',1200],['gen','p3','bad',1200],['sites','p2','req',300]],
+   ask:'Answer: generated config was trusted like code, and exceeding a limit crashed instead of degrading. Detail: the metadata query did not filter by database name. The new Rust proxy called unwrap() on the error and panicked (5xx). Sites on the older proxy got every request scored 0 for bots instead.'},
+  {head:'Up, down, up, down',lines:['Only part of the database had the change, so each new file came out good or bad by chance.','Cloudflare flipped between working and broken every few minutes.','Its status page, hosted elsewhere, also went down by coincidence. They suspected an attack.'],
+   say:'The network keeps flipping between working and failing, every few minutes. What would you suspect?',pill:['Flapping','warn'],hot:['gen','p1','p2','p3'],flows:[['gen','p1','evt',1400],['gen','p2','evt',1400],['gen','p3','evt',1400],['gen','p1','bad',1400,{delay:700}],['gen','p2','bad',1400,{delay:700}],['gen','p3','bad',1400,{delay:700}]],sub:{gen:'good file / bad file',p1:'up / down',p2:'up / down',p3:'up / down'},
+   ask:'They first suspected a large cyberattack: the flapping, plus the status page down by coincidence. It stopped flapping once every node made the bad file.'},
+  {head:'Worst outage since 2019',lines:['They stopped the bad file, pushed a known good one, and restarted. The worst lasted about 3 hours.','Everything normal again by 17:06 UTC, about six hours in.','Lesson: treat files you generate yourself as carefully as user input.'],
+   say:'Cloudflare called it its worst outage since 2019.',pill:['Recovered','ok'],good:['p1','p2','p3'],
+   flows:[['gen','p1','evt',1500],['gen','p2','evt',1500],['gen','p3','evt',1500],['p1','sites','ok',400],['p2','sites','ok',400],['p3','sites','ok',400]],
+   ask:'Lesson: your own generated config is input. Validate it. Times: main impact 11:20 to 14:30 UTC. Also planned: more global kill switches.'}]}),
+
+story({key:'s3-2008',seg:'Amazon Web Services · July 20, 2008',tab:'S3 2008',title:'One flipped bit, spread by gossip',
+ foot:'From AWS’s own report (Internet Archive copy). Times are PDT.',
+ nodes:[{id:'c',x:130,y:300,label:'Customers',o:{kind:'person'}},
+  {id:'a',x:640,y:120,label:'S3 server',o:{w:210,h:80}},{id:'b',x:1060,y:120,label:'S3 server',o:{w:210,h:80}},{id:'d',x:1300,y:300,label:'S3 server',o:{w:210,h:80}},
+  {id:'e',x:1060,y:480,label:'S3 server',o:{w:210,h:80}},{id:'f',x:640,y:480,label:'S3 server',o:{w:210,h:80}},{id:'g',x:430,y:300,label:'S3 server',o:{w:210,h:80}}],
+ edges:[['c','g'],['a','b'],['b','d'],['d','e'],['e','f'],['f','g'],['g','a'],['a','e'],['b','f']],
+ beats:[
+  {head:'Servers gossip',lines:['S3’s servers keep telling each other which servers are healthy. This is called gossip.','Customer files are protected by checksums. These internal messages were not.'],
+   say:'S3 servers constantly gossip with each other about which servers are healthy.',pill:['S3 healthy','ok'],
+   flows:[['a','b','evt',900],['b','d','evt',900],['d','e','evt',900],['e','f','evt',900],['f','g','evt',900],['g','a','evt',900],['c','g','req',400]],
+   ask:'Ask: what protects a message between your own servers?'},
+  {head:'One bit flips',lines:['A few gossip messages get a single bit flipped.','They still look valid, but what they say is wrong.'],
+   say:'A few gossip messages get a single bit flipped. They still look valid.',pill:['S3 healthy','ok'],hot:['a'],
+   flows:[['a','b','bad',900],['b','d','evt',900],['d','e','evt',900],['e','f','evt',900],['f','g','evt',900],['g','a','evt',900],['c','g','req',400]],
+   ask:'Nothing checks internal state, so nobody notices.'},
+  {head:'8:40 AM: the wrong news spreads',lines:['Servers pass the wrong information on to each other.','They spend all their time gossiping, so customer requests fail too.','Ten minutes later, almost nothing works.'],
+   say:'Error rates climb in every S3 datacenter at once.',pill:['S3 failing everywhere','bad'],hot:['a','b','d','e','f','g'],
+   flows:[['a','b','bad',300],['b','d','bad',300],['d','e','bad',300],['e','f','bad',300],['f','g','bad',300],['g','a','bad',300],['a','e','bad',300],['b','f','bad',300],['g','c','bad',500]],
+   ask:'Ask: how do you stop a system whose own chatter is the problem? Quote: by 8:50 AM PDT “very few requests were completing successfully”. A server gossips before it handles a customer request.'},
+  {head:'11:05 AM: turn it all off',lines:['Engineers stop all chatter between servers,','shut down S3, and wipe the shared state.'],
+   say:'The only way out: stop all communication between servers and wipe the shared state.',pill:['S3 stopped','bad'],down:['a','b','d','e','f','g'],flows:[],
+   ask:'They had to turn S3 off to clear it.'},
+  {head:'Back, region by region',lines:['Europe is back first, around 3 PM. The US follows between 4 and 5 PM.','About eight hours in total.','The fix: checksums on internal messages, and alarms when gossip looks wrong.'],
+   say:'About eight hours after it started, S3 is back.',pill:['S3 recovered','ok'],good:['a','b','d','e','f','g'],
+   flows:[['a','b','evt',900],['b','d','evt',900],['d','e','evt',900],['e','f','evt',900],['f','g','evt',900],['g','a','evt',900],['c','g','req',400],['g','c','ok',400]],
+   ask:'Lesson: checksum your internal messages too. Times (PDT): internal chatter back 2:20 PM; EU serving 2:57, normal 3:10; US serving 4:02, normal 4:58.'}]}),
+
+story({key:'azure-leap-2012',seg:'Microsoft (Windows Azure) · February 29, 2012',tab:'Leap day',title:'The date that doesn’t exist',
+ foot:'From Microsoft’s own root-cause analysis. Times are PST.',
+ nodes:[{id:'vm',x:200,y:300,label:'New VM',o:{w:200},sub:'Guest Agent'},{id:'h1',x:620,y:300,label:'Server',o:{w:220},sub:'Host Agent'},
+  {id:'h2',x:1060,y:150,label:'Server',o:{w:220,h:90}},{id:'h3',x:1060,y:450,label:'Server',o:{w:220,h:90}},{id:'h4',x:1420,y:300,label:'Server',o:{w:200,h:90}}],
+ edges:[['vm','h1'],['h1','h2',{at:2,dashed:1}],['h1','h3',{at:2,dashed:1}],['h2','h4',{at:3,dashed:1}],['h3','h4',{at:3,dashed:1}]],
+ beats:[
+  {head:'Valid for one year',lines:['When a new virtual machine starts, it creates a security certificate.','It sets the expiry to the same date, one year later.'],
+   say:'When an Azure VM starts, it creates a certificate that expires on today’s date with one added to the year.',pill:['VMs starting','ok'],flows:[['vm','h1','ok',700]],
+   ask:'Ask: what could go wrong with adding one to the year?'},
+  {head:'February 29, 2012',lines:['Same date, one year later: February 29, 2013.','That date does not exist. The certificate fails, and new machines don’t start.'],
+   say:'It is February 29, 2012. Add one to the year. What date do you get?',pill:['New VMs failing','bad'],down:['vm'],sub:{vm:'Feb 29, 2013?'},flows:[['vm','h1','bad',900]],
+   ask:'Let the room get it: there is no February 29, 2013. Time: 4:00 PM PST February 28, which is midnight UTC February 29.'},
+  {head:'Three timeouts means broken hardware',lines:['The server waits for the new machine three times, 25 minutes each.','Azure’s automation decides the server’s hardware must be broken.','It flags the server for a human and moves its machines elsewhere.'],
+   say:'The automation decides the servers have broken hardware and moves the VMs.',pill:['Servers marked broken','bad'],down:['h1'],sub:{h1:'flagged as broken'},
+   flows:[['h1','h2','evt',900],['h1','h3','evt',900]],
+   ask:'Ask: what happens on the next server? Detail: the status is “Human Investigate”, from 5:15 PM PST, in clusters mid-update.'},
+  {head:'The bug moves with them',lines:['On the next server, the same bug happens again. And again.','A safety brake stops the automatic repairs, cluster by cluster.','Then Microsoft switches off service management worldwide, a first for them.'],
+   say:'On every new server, the same bug fires again.',pill:['Cascade','bad'],down:['h1','h2','h3'],sub:{h2:'flagged as broken',h3:'flagged as broken'},
+   flows:[['h2','h4','evt',900],['h3','h4','evt',900]],
+   ask:'Self-healing spread a software bug through the clusters being updated, and halted deployments worldwide. Time: 6:55 PM PST. Quote: “the first time we’ve ever taken this step”.'},
+  {head:'The fix breaks the network',lines:['A rushed fix goes out to seven clusters.','It pairs an old version of one component with a newer version of another.','Every machine in those clusters loses its network, even healthy ones.'],
+   say:'The rushed fix causes a second outage in seven clusters.',pill:['Second outage','bad'],down:['h1','h2','h3','h4'],
+   ask:'Changes made during an incident are changes too. Detail: an older Host Agent with a networking plugin built for the newer one. The test had not checked connectivity.'},
+  {head:'About 34 hours',lines:['Everything healthy again early on March 1.','Microsoft gives a 33% credit to customers of the affected services, hit or not.','Lessons: test date code, and don’t mistake a software bug for broken hardware.'],
+   say:'About 34 hours end to end.',pill:['Recovered','ok'],good:['h1','h2','h3','h4'],flows:[['vm','h1','ok',700]],
+   ask:'Lesson: dates are hard, and automation amplifies. Detail: healthy at 2:15 AM PST March 1. Credit covered Compute, Access Control, Service Bus and Caching.'}]}),
+
+story({key:'m365-2026',seg:'Microsoft 365 · November 12–13, 2026',tab:'Microsoft 365',title:'A months-old defect takes Exchange down',
+ foot:'From Microsoft’s final post-incident report, read from a copy an admin posted publicly. Times are UTC.',
+ nodes:[{id:'u',x:130,y:300,label:'Users',o:{kind:'person'}},{id:'teams',x:430,y:130,label:'Teams',o:{w:200,h:80}},{id:'ex',x:430,y:470,label:'Exchange',o:{w:200,h:80}},
+  {id:'g1',x:860,y:120,label:'Gateway',o:{w:190,h:96}},{id:'g2',x:860,y:240,label:'Gateway',o:{w:190,h:96}},{id:'g3',x:860,y:360,label:'Gateway',o:{w:190,h:96}},{id:'g4',x:860,y:480,label:'Gateway',o:{w:190,h:96}},
+  {id:'other',x:1340,y:300,label:'Other regions',o:{w:260},sub:'same update'}],
+ edges:[['u','teams'],['u','ex'],['teams','g2',{at:2}],['ex','g2'],['ex','g3'],['ex','g4'],['g2','other',{at:3,dashed:1}],['g3','other',{at:3,dashed:1}]],
+ beats:[
+  {head:'July: an update to the gateways',lines:['Microsoft updates the servers that sit between users and Exchange email.','It runs everywhere for over three months without a problem.'],
+   say:'An update to Microsoft 365’s network gateways runs worldwide for months without a problem.',pill:['Healthy','ok'],flows:[['u','ex','req',500],['ex','g2','req',800],['ex','g3','req',800],['ex','g4','req',800]],
+   ask:'Ask: if it ran fine for three months, is it safe?'},
+  {head:'A hidden defect',lines:['Under heavy load, the update makes servers run out of CPU and memory.','It only happens on the newest, biggest machines.','The load tests ran on older, smaller ones.'],
+   say:'The update has a defect that only shows under heavy load on the newest, biggest servers.',pill:['Healthy','ok'],sub:{g2:'newer hardware',g3:'newer hardware'},flows:[['u','ex','req',500],['ex','g2','req',800],['ex','g3','req',800],['ex','g4','req',800]],
+   ask:'Ask: why didn’t testing catch it? Detail: lock contention inside an internal Windows process, worse with more cores.'},
+  {head:'November 12: three ordinary things at once',lines:['About 14% of the gateways are out for routine maintenance.','A routing problem moves all of Teams onto the gateways Exchange uses.','Then North America’s busiest hour of the day arrives.'],
+   say:'November 12. Some gateways are out, all of Teams has moved onto Exchange’s gateways, and the US peak arrives.',pill:['Load rising','warn'],down:['g1'],sub:{g1:'maintenance'},hot:['g2','g3','g4'],
+   flows:[['u','teams','req',300],['u','ex','req',300],['teams','g2','req',350],['ex','g2','req',350],['ex','g3','req',350],['ex','g4','req',350]],
+   ask:'None of the three is unusual. Together they set it off. Detail: the Teams move was at 1:07 AM UTC; all healthy for about 16 more hours.'},
+  {head:'Moving the load moves the failure',lines:['Traffic moves from failing gateways to healthy ones, which then fail too.','At the worst point, over 80% of the servers stop responding.','Traffic spills into other regions, which have the same defect.'],
+   say:'Moving the load spreads the failure, first across North America, then to every region.',pill:['Mailboxes down','bad'],down:['g1','g2','g3','g4'],hot:['other'],sub:{other:'failing too'},
+   flows:[['g2','other','bad',500],['g3','other','bad',500],['ex','u','bad',400]],
+   ask:'Ask: why can’t they just roll back?'},
+  {head:'Too old to roll back',lines:['The change was months old, so there was no quick undo.','Each server is taken out, patched, restarted and put back.','Email is down for almost a full day. No mail was lost.'],
+   say:'They patch the gateways server by server. Mail is down for almost a day.',pill:['Recovering slowly','warn'],down:['g3','g4'],good:['g2'],flows:[['ex','g2','req',600]],
+   ask:'Servers that came back were hit by the traffic waiting for them. Times: 4:20 PM UTC November 12 to 4:10 PM UTC November 13.'},
+  {head:'What Microsoft is changing',lines:['Separate gateways per service, so Teams can’t crowd out email.','Bring servers back slowly, so the waiting traffic doesn’t knock them over.','Test on the newest, biggest hardware.'],
+   say:'Separate pools, gradual return, and testing on the real hardware.',pill:['Recovered','ok'],good:['g1','g2','g3','g4'],flows:[['u','ex','req',500],['ex','g2','ok',800],['ex','g3','ok',800],['ex','g4','ok',800]],
+   ask:'Lesson: shared pools mean shared failures.'}]}),
+
+story({key:'github-2018',seg:'GitHub · October 21, 2018',tab:'GitHub 2018',title:'43 seconds, 24 hours',
+ foot:'From GitHub’s own post-incident analysis. Times are UTC.',
+ nodes:[{id:'app',x:180,y:300,label:'GitHub apps',o:{w:230},sub:'East Coast'},{id:'east',x:700,y:300,label:'East Coast',o:{kind:'db'},sub:'primary'},{id:'west',x:1300,y:300,label:'West Coast',o:{kind:'db'},sub:'replica'}],
+ edges:[['app','east'],['east','west',{dashed:1}],['app','west',{at:2}]],
+ beats:[
+  {head:'One main copy, one backup copy',lines:['GitHub saves data to databases on the East Coast.','Each change is copied to the West Coast.'],
+   say:'GitHub writes to databases on the East Coast and copies them to the West Coast.',pill:['Healthy','ok'],flows:[['app','east','req',500],['east','west','evt',700]],
+   ask:'Ask: what if the link between them drops?'},
+  {head:'43 seconds offline',lines:['During routine maintenance, the main East Coast data center loses its network link.','For 43 seconds.'],
+   say:'During routine maintenance, the East Coast data center is cut off for 43 seconds.',pill:['Network cut','warn'],hot:['east'],sub:{east:'unreachable'},flows:[['app','east','req',500]],
+   ask:'43 seconds. How bad can it be? Time: 22:52 UTC. They were replacing failing optical equipment.'},
+  {head:'The automation picks the West',lines:['In those 43 seconds, the database tooling decides the East is gone.','It makes the West Coast databases the main ones.','When the link comes back, new data goes West.'],
+   say:'The database tooling decides the East is gone and promotes the West.',pill:['Failover','warn'],sub:{west:'new primary',east:'has uncopied changes'},hot:['east','west'],
+   flows:[['app','west','req',500]],ask:'Now each coast has writes the other doesn’t. Detail: the tool is Orchestrator, with nodes on the West Coast and in the public cloud.'},
+  {head:'Two different histories',lines:['The East has changes that never reached the West: 954 on one busy database.','The West has 40 minutes of new changes the East never saw.','Switching back would throw away one or the other.'],
+   say:'Each coast now holds writes the other does not have. Can you just fail back?',pill:['Data diverged','bad'],down:['east'],sub:{east:'954 changes not copied',west:'40 min of new changes'},
+   flows:[['app','west','retry',400]],ask:'Not safely. GitHub chose data integrity over a fast recovery. Detail: East Coast apps also could not cope with the cross-country delay.'},
+  {head:'24 hours to recover',lines:['They restore terabytes from backup, then merge the two histories.','Millions of events wait in queues. About 200,000 webhooks are dropped.','Plan: never let the tool switch regions on its own.'],
+   say:'A 43-second network cut costs 24 hours of degraded service.',pill:['Recovered','ok'],good:['east'],sub:{east:'primary',west:'replica'},flows:[['app','east','req',500],['east','west','evt',700]],
+   ask:'Lesson: automatic failover across regions needs a human. Exact: 24 hours 11 minutes degraded; over five million hook events and 80,000 Pages builds queued.'}]}),
+
+story({key:'openai-2023',seg:'Puzzle · OpenAI · March 20, 2023',tab:'ChatGPT',title:'Someone else’s data',
+ foot:'From OpenAI’s own postmortem. Times are Pacific.',
+ nodes:[{id:'ua',x:150,y:160,label:'User A',o:{kind:'person'}},{id:'ub',x:150,y:460,label:'User B',o:{kind:'person'}},{id:'app',x:600,y:300,label:'ChatGPT server',o:{w:260}},
+  {id:'conn',x:1000,y:300,label:'Shared connection',o:{w:270},sub:'replies in order'},{id:'redis',x:1390,y:300,label:'Redis',o:{kind:'db'},sub:'user info'}],
+ edges:[['ua','app'],['ub','app'],['app','conn'],['conn','redis']],
+ beats:[
+  {head:'A shared line to the cache',lines:['ChatGPT keeps user details in a fast cache called Redis.','Many users’ requests share the same connections.','Replies come back in the same order the questions went in.'],
+   say:'ChatGPT keeps user information in a Redis cache, reached through shared connections.',pill:['Healthy','ok'],flows:[['ua','app','req',900],['app','conn','req',700],['conn','redis','req',700],['redis','conn','ok',700],['conn','app','ok',700]],
+   ask:'Ask: what does “in order” assume?'},
+  {head:'1 AM: lots of cancelled requests',lines:['A change makes many cache requests get cancelled partway.'],
+   say:'A change makes many Redis requests get cancelled.',pill:['Healthy','ok'],hot:['app'],flows:[['ua','app','req',600],['app','conn','retry',500]],
+   ask:'Cancelling a request sounds harmless.'},
+  {head:'Cancelled at the wrong moment',lines:['A request is cancelled after it was sent, but before its reply was read.','The reply stays stuck in the connection.','The connection is handed to the next user.'],
+   say:'One connection goes back to the pool with someone’s reply still in it.',pill:['Out of step','warn'],hot:['conn'],sub:{conn:'A’s reply left inside'},flows:[['redis','conn','ok',900]],
+   ask:'Ask: who gets that reply? Detail: the bug was only in redis-py’s asyncio client for Redis Cluster.'},
+  {head:'The next user gets it',lines:['User B reads the leftover reply: User A’s data.','Usually that caused an error. Sometimes it looked right, and was shown.'],
+   say:'The next user gets the previous user’s data.',pill:['Data leak','bad'],hot:['conn','ub'],sub:{conn:'B reads A’s reply'},flows:[['ub','app','req',800],['conn','app','bad',800],['app','ub','bad',800]],
+   ask:'Answer: the connection got out of step, and nothing checked whose data it was.'},
+  {head:'What leaked',lines:['Some users saw other people’s chat titles.','Some Plus subscribers’ payment details may have shown, never full card numbers.','Fix: patch the library, and check that data belongs to the user asking.'],
+   say:'ChatGPT was taken offline and the bug was fixed with the library’s maintainers.',pill:['Fixed','ok'],flows:[['ua','app','req',900],['app','conn','req',700],['conn','redis','req',700],['redis','conn','ok',700],['conn','app','ok',700]],
+   ask:'Lesson: check that the answer belongs to the question. Exact: 1.2% of Plus subscribers active in a nine-hour window.'}]}),
+
+story({key:'anthropic-2025',seg:'Anthropic · August–September 2025',tab:'Claude quality',title:'Every request answered, some badly',
+ foot:'From Anthropic’s own postmortem. A quality degradation, not an outage.',
+ nodes:[{id:'u',x:130,y:300,label:'Users',o:{kind:'person'}},{id:'route',x:500,y:300,label:'Router',o:{w:200}},
+  {id:'short',x:930,y:110,label:'Standard servers',o:{w:270,h:84}},{id:'long',x:930,y:260,label:'Long-context servers',o:{w:270,h:84}},{id:'tpu',x:930,y:410,label:'TPU servers',o:{w:270,h:84}},
+  {id:'eval',x:1380,y:300,label:'Evaluations',o:{w:240},sub:'all green'}],
+ edges:[['u','route'],['route','short'],['route','long'],['route','tpu'],['short','eval',{dashed:1}],['long','eval',{dashed:1}],['tpu','eval',{dashed:1}]],
+ beats:[
+  {head:'Users say the answers got worse',lines:['Some users say Claude’s answers got worse.','Every request still gets an answer. Every test looks fine.'],
+   say:'Users say Claude’s answers got worse. Requests are answered, and every check is green.',pill:['All green','ok'],good:['eval'],
+   flows:[['u','route','req',400],['route','short','req',600],['route','tpu','req',600]],ask:'Ask: where do you even start?'},
+  {head:'Bug 1: the wrong servers, again and again',lines:['Some requests go to servers set up for very long conversations.','A later change sends more there, and the same users keep landing there.','At the worst hour, 16% of one model’s requests were affected.'],
+   say:'Some requests go to the wrong kind of server, and the same users keep landing there.',pill:['All green','ok'],hot:['long'],good:['eval'],
+   flows:[['u','route','req',400],['route','long','bad',500],['route','short','req',700]],ask:'Sticky routing: a few users got it every time. Detail: from August 5, about 0.8% of Sonnet 4 requests; a load-balancing change on August 29; worst hour August 31.'},
+  {head:'Bug 2: stray characters',lines:['A setting on one type of server sometimes picks text that should almost never appear.','English answers get stray Thai or Chinese characters.'],
+   say:'Some English answers contain stray Thai or Chinese characters.',pill:['All green','ok'],hot:['long','tpu'],good:['eval'],
+   flows:[['u','route','req',400],['route','tpu','bad',500],['route','long','bad',700]],ask:'Hard to reproduce: it was occasional. Detail: a misconfiguration on TPU servers.'},
+  {head:'Bug 3: a hidden compiler bug',lines:['A code cleanup removes an old workaround.','That workaround had been hiding a bug in the compiler.','Now the bug shows.'],
+   say:'A code cleanup removes a workaround that had been hiding a compiler bug.',pill:['All green','ok'],hot:['long','tpu'],good:['eval'],
+   flows:[['u','route','req',400],['route','tpu','bad',600],['route','long','bad',600],['route','short','req',900]],ask:'Three overlapping bugs, each looking like noise. Detail: a rewrite of the token-sampling code removed a December 2024 workaround, exposing a miscompilation in approximate top-k on XLA:TPU.'},
+  {head:'Why it took weeks',lines:['The tests didn’t catch what users were seeing.','Claude often recovers from a single mistake, and privacy limits who can read conversations.','Fixed by September 18. Now: better tests, run all the time on the live system.'],
+   say:'The checks never went red. Users found it first.',pill:['Fixed','ok'],flows:[['u','route','req',400],['route','short','ok',600],['route','tpu','ok',600]],
+   ask:'Lesson: green dashboards are not the user’s experience. Quote: “The evaluations we ran simply didn’t capture the degradation users were reporting.”'}]}),
+
+story({key:'facebook-2010',seg:'Facebook · September 23, 2010',tab:'Facebook 2010',title:'The fix that fed the fire',
+ foot:'From Facebook’s own post.',
+ nodes:[{id:'w1',x:170,y:150,label:'Web server',o:{w:210,h:84}},{id:'w2',x:170,y:300,label:'Web server',o:{w:210,h:84}},{id:'w3',x:170,y:450,label:'Web server',o:{w:210,h:84}},
+  {id:'cache',x:700,y:300,label:'Cache',o:{kind:'cache',w:230},sub:'config value'},{id:'db',x:1280,y:300,label:'Database cluster',o:{kind:'db',w:270}}],
+ edges:[['w1','cache'],['w2','cache'],['w3','cache'],['w1','db',{dashed:1}],['w2','db',{dashed:1}],['w3','db',{dashed:1}]],
+ beats:[
+  {head:'A system that fixes bad values',lines:['Web servers read configuration values from the cache.','If a value looks invalid, they replace it with a fresh copy from the database.'],
+   say:'Facebook’s servers read config from a cache, and fix any value that looks invalid.',pill:['Healthy','ok'],flows:[['w1','cache','req',700],['w2','cache','req',700],['w3','cache','req',700],['cache','w2','ok',700]],
+   ask:'Sounds robust. Self-healing.'},
+  {head:'Someone changes a setting',lines:['Someone saves a new setting, and every server thinks it is invalid.','Fetching it again can never fix it.'],
+   say:'Someone changes a configuration value. Every server thinks the new value is invalid.',pill:['Healthy','ok'],hot:['cache'],sub:{cache:'looks invalid'},flows:[['w1','cache','req',700],['w2','cache','req',700],['w3','cache','req',700]],
+   ask:'Ask: what does every server do now?'},
+  {head:'Everyone asks the database at once',lines:['Every server queries the database for a fresh copy.','“Hundreds of thousands of queries a second.”'],
+   say:'Every server asks the database for a fresh copy, at the same time.',pill:['Database overwhelmed','bad'],hot:['db'],sub:{cache:'still invalid'},
+   flows:[['w1','db','req',150],['w2','db','req',150],['w3','db','req',150]],ask:'A stampede, started by the safety system.'},
+  {head:'Errors look invalid too',lines:['The overloaded database starts returning errors.','Servers treat the errors as bad values, delete them, and ask again. A loop.','Even after the setting was fixed, the loop kept going.'],
+   say:'The errors look like bad values, so the servers delete and ask again. And again.',pill:['Feedback loop','bad'],down:['db'],sub:{cache:'deleted again'},
+   flows:[['w1','db','retry',120],['w2','db','retry',120],['w3','db','retry',120],['db','w2','bad',300]],ask:'Ask: how do you break the loop?'},
+  {head:'Turn off the site',lines:['“We had to stop all traffic to this database cluster, which meant turning off the site.”','Down about 2.5 hours. People were let back in slowly.','The automatic fixing was switched off.'],
+   say:'To stop the loop, Facebook had to turn the site off.',pill:['Recovered','ok'],good:['db'],flows:[['w1','cache','req',700],['w2','cache','req',700],['w3','cache','req',700],['cache','w2','ok',700]],
+   ask:'Lesson: an automatic fix can become the outage. Quote: “The worst outage we’ve had in over four years.”'}]}),
+
+story({key:'slack-2021',seg:'Slack · January 4, 2021',tab:'Slack 2021',title:'Back from the holidays',
+ foot:'From Slack’s own postmortem. Times are PST.',
+ nodes:[{id:'u',x:130,y:300,label:'Everyone',o:{kind:'person'}},{id:'tgw',x:520,y:300,label:'Network gateway',o:{w:260},sub:'AWS'},
+  {id:'web',x:960,y:180,label:'Web servers',o:{w:240,h:90}},{id:'prov',x:960,y:440,label:'Provisioning',o:{w:240,h:90}},{id:'dash',x:1380,y:300,label:'Dashboards',o:{w:230},sub:'other VPC'}],
+ edges:[['u','tgw'],['tgw','web'],['tgw','prov'],['tgw','dash',{dashed:1}]],
+ beats:[
+  {head:'First working day of 2021',lines:['Everyone returns to work on the same morning.','Their apps sat idle for weeks, so they download more than usual.','Slack went from its quietest time of year to one of its busiest, overnight.'],
+   say:'January 4, 2021. Everyone comes back from the holidays and opens Slack.',pill:['Busy morning','warn'],flows:[['u','tgw','req',150],['tgw','web','req',250]],
+   ask:'Ask: what is different about this morning?'},
+  {head:'A network box can’t keep up',lines:['Traffic runs through an AWS network gateway that can’t grow fast enough.','It drops data: 1 message in 100 fails, instead of 1 in 100,000.','The 7 AM rush tips the web servers over.'],
+   say:'A piece of AWS networking can’t scale fast enough and drops packets.',pill:['Packets dropped','bad'],hot:['tgw'],flows:[['u','tgw','req',150],['tgw','web','bad',400]],
+   ask:'The network, not the servers. Detail: errors already up by 6:57 AM PST; 99% of messages sent against a usual 99.999%. It was an AWS Transit Gateway.'},
+  {head:'The dashboards go dark',lines:['Slack’s dashboards sat on the other side of that same gateway.','So they failed too, right when they were needed.'],
+   say:'Early in the investigation, the dashboards go dark.',pill:['Flying blind','bad'],down:['dash'],hot:['tgw'],flows:[['u','tgw','req',150],['tgw','dash','bad',500]],
+   ask:'Ask: how do you debug without dashboards? (On the servers by hand, which matters next.) Detail: dashboards and alerting ran in a different VPC from their databases.'},
+  {head:'Waiting looks like idle',lines:['Servers stuck waiting on the network look like they have nothing to do.','So autoscaling shuts them down, even cutting off engineers logged in to them.'],
+   say:'The servers look idle, because they are waiting. So autoscaling removes them.',pill:['Scaling down','bad'],down:['web','dash'],sub:{web:'looks idle'},flows:[['u','tgw','req',150]],
+   ask:'Ask: what does autoscaling do next?'},
+  {head:'Then: add 1,200 servers',lines:['Next, Slack tries to add 1,200 servers in 15 minutes.','Setting them up hits limits nobody had tested.'],
+   say:'Now it swings the other way: 1,200 new servers at once, and provisioning breaks.',pill:['Provisioning stuck','bad'],hot:['prov'],down:['web','dash'],flows:[['prov','tgw','retry',200]],
+   ask:'Scaling under pressure hits limits nobody tested. Detail: between 7:01 and 7:15 AM; the Linux open-files limit and an AWS quota.'},
+  {head:'Recovered',lines:['AWS raises the gateway’s capacity by hand. Normal by 10:40 AM.','Fix: keep dashboards next to their data, and test adding many servers fast.','And ask AWS to scale the gateways before the next holidays.'],
+   say:'AWS raised the gateway capacity by hand. Slack moved its dashboards off that path.',pill:['Recovered','ok'],good:['web','dash'],flows:[['u','tgw','req',300],['tgw','web','ok',400]],
+   ask:'Lesson: your monitoring must not share fate with what it monitors.'}]}),
+];
+
+const HINTS={};
+/* The source card per scene: the excerpt from the research page and the link to the original report. */
+const REAL={"stack-overflow": {"h": "The original report", "c": [{"org": "Stack Exchange (Stack Overflow)", "date": "Jul 20, 2016", "title": "One malformed post took down Stack Overflow", "text": "One post with about 20,000 whitespace characters in a row showed up in the home page list. Every home page view ran a text-trimming regular expression over it that backtracked quadratically, so the home page slowed to a crawl. The load balancer used the home page as its health check, so it pulled every web server out of rotation and the whole site went down. Stack Exchange believes every other page would have stayed reachable.", "url": "https://web.archive.org/web/20161204234913id_/http://stackstatus.net/post/147710624694/outage-postmortem-july-20-2016", "pub": "Stack Exchange Network Status (stackstatus.net), via Internet Archive snapshot of Dec 4, 2016"}]}, "cloudflare-2025": {"h": "The original report", "c": [{"org": "Cloudflare", "date": "Nov 18, 2025", "title": "Cloudflare Bot Management feature-file outage", "text": "A permissions change to one of Cloudflare's internal databases made a file used by its bot-detection system fill up with duplicate entries, more than doubling it. The file is sent to every Cloudflare server, and the newer version of the core proxy had a hard limit on its size, so it crashed and sites on it returned errors for hours; sites on the older proxy got every request scored as a bot. The file was rebuilt every five minutes and only some database nodes produced the bad version, so the network kept flipping between working and failing, which at first made the team suspect a huge cyberattack.", "url": "https://blog.cloudflare.com/18-november-2025-outage/", "pub": "Cloudflare Blog (Matthew Prince)"}]}, "s3-2008": {"h": "The original report", "c": [{"org": "Amazon Web Services", "date": "Jul 20, 2008", "title": "S3 single-bit corruption spreads by gossip", "text": "S3 servers constantly 'gossip' with each other to share which servers are healthy. A few of those internal messages had a single bit flipped, so they still looked valid but carried wrong information, and the bad state spread across the whole system. Servers ended up spending almost all their time gossiping and failing, and Amazon had to shut down all internal communication, wipe the shared state and restart S3 in both the US and EU.", "url": "https://web.archive.org/web/20091223174407/http://status.aws.amazon.com/s3-20080720.html", "pub": "Amazon Web Services (archived by the Internet Archive)"}]}, "azure-leap-2012": {"h": "The original report", "c": [{"org": "Microsoft (Windows Azure)", "date": "Feb 29, 2012", "title": "Leap-day certificate bug takes down Windows Azure Compute", "text": "On leap day 2012, the agent inside every new Azure virtual machine created a certificate whose expiry was today's date with one added to the year: February 29, 2013, which does not exist. New VMs failed to start. Azure's automation decided the servers had broken hardware and moved the VMs to other servers, where they failed too, spreading the problem. A rushed repair then cut network access to every VM in seven clusters.", "url": "https://azure.microsoft.com/en-us/blog/summary-of-windows-azure-service-disruption-on-feb-29th-2012/", "pub": "Microsoft Azure Blog (Bill Laing and the Windows Azure Team, March 9, 2012)"}]}, "m365-2026": {"h": "The original report", "c": [{"org": "Microsoft (Microsoft 365)", "date": "Nov 12, 2026", "title": "A months-old gateway defect takes Exchange Online down for a day", "text": "For almost a day, most Microsoft 365 users could not open their mailboxes, mail was badly delayed, and parts of Teams, Copilot and other services that use Exchange Online failed with it. A defect in an update to the network gateway servers had been running harmlessly since July. On November 12 three ordinary conditions came together and set it off: servers out for maintenance, Teams traffic moved onto the gateways Exchange uses, and the North American daily peak. Servers that came back were knocked over again by the traffic waiting for them.", "url": "https://www.365fanatic.com/wp-content/uploads/2026/11/postincidentreport-mo1550821.pdf", "pub": "Microsoft (copy hosted by 365fanatic.com)"}]}, "github-2018": {"h": "The original report", "c": [{"org": "GitHub", "date": "Oct 21, 2018", "title": "GitHub's 43-second partition and 24-hour recovery", "text": "During routine network maintenance, GitHub's main East Coast data center lost its link to the East Coast network hub for 43 seconds. In that window, GitHub's database tooling promoted West Coast databases, and new writes then landed there. The East held writes not yet replicated west, so GitHub could not simply switch back. It ran degraded for about a day while restoring from backups and reconciling the data.", "url": "https://github.blog/news-insights/company-news/oct21-post-incident-analysis/", "pub": "GitHub Blog"}]}, "openai-2023": {"h": "The original report", "c": [{"org": "OpenAI", "date": "Mar 20, 2023", "title": "ChatGPT shows users other people's data through a Redis client bug", "text": "OpenAI caches user information in Redis. A server change caused a spike in cancelled Redis requests, and a bug in the redis-py client meant a cancelled request could leave its reply on a shared connection for the next, unrelated request to read. Some users saw other users' chat titles, and some saw another subscriber's name, email, payment address and partial card details.", "url": "https://openai.com/index/march-20-chatgpt-outage/", "pub": "OpenAI, March 24, 2023"}]}, "anthropic-2025": {"h": "The original report", "c": [{"org": "Anthropic", "date": "Aug 5, 2025", "title": "Three overlapping infrastructure bugs quietly degrade Claude's answers", "text": "Between August and early September 2025, some people using Claude got noticeably worse answers, and at first their reports were hard to tell apart from ordinary variation in feedback. Three separate infrastructure bugs overlapped: some requests went to servers configured for a much longer context window, a misconfiguration on TPU servers occasionally produced stray Thai or Chinese characters in English answers, and a rewrite of the token-sampling code exposed a compiler bug. Requests were still answered, and Anthropic's evaluations did not catch what users saw.", "url": "https://www.anthropic.com/research/a-postmortem-of-three-recent-issues", "pub": "Anthropic, September 17, 2025"}]}, "facebook-2010": {"h": "The original report", "c": [{"org": "Facebook", "date": "Sep 23, 2010", "title": "Facebook's cache-invalidation feedback loop", "text": "An automated system meant to repair bad configuration values in cache saw a new value, written to the persistent store, as invalid. Every client tried to fix it by fetching the value again from the database, the database cluster was buried under the queries, and every error made clients delete the cache key and query again. Facebook had to stop all traffic to that database cluster, which meant turning the site off.", "url": "https://engineering.fb.com/2010/09/23/uncategorized/more-details-on-today-s-outage/", "pub": "Facebook Engineering (Robert Johnson), Sept 23, 2010"}]}, "slack-2021": {"h": "The original report", "c": [{"org": "Slack", "date": "Jan 4, 2021", "title": "Slack's back-from-holidays outage (AWS Transit Gateway)", "text": "On the first working day of 2021, everyone came back to Slack on the same morning. Their apps had cold caches and downloaded more data than usual, overloading a piece of Amazon's networking that Slack relied on. Packets were dropped, Slack's monitoring dashboards went dark, and the emergency effort to add servers ran into its own internal limits.", "url": "https://slack.engineering/slacks-outage-on-january-4th-2021/", "pub": "Slack Engineering"}]}};
+
+/* ---------- presenter link: one window shows the stage, the other drives it ---------- */
+const MODE=(()=>{const m=/^#(audience|presenter)\b/.exec(location.hash);if(m)window.name='hib-'+m[1];return(/^hib-(audience|presenter)$/.exec(window.name)||[])[1]||''})();
+const P=MODE==='presenter';
+const link=(()=>{const seen=new Set(),peers=new Set(),hs=[];let bc=null;
+  try{bc=new BroadcastChannel('real-outages')}catch(e){}
+  try{if(opener)peers.add(opener)}catch(e){}
+  const recv=m=>{if(!m||!m.hib||seen.has(m.id))return;if(seen.size>2000)seen.clear();seen.add(m.id);hs.forEach(f=>f(m))};
+  if(bc)bc.onmessage=e=>recv(e.data);
+  addEventListener('message',e=>{if(e.data&&e.data.hib){if(e.source&&e.source!==window)peers.add(e.source);recv(e.data)}});
+  return{send(m){m.hib=1;m.from=MODE;m.id=Math.random().toString(36).slice(2);try{bc&&bc.postMessage(m)}catch(e){}
+    peers.forEach(w=>{try{w.postMessage(m,'*')}catch(e){peers.delete(w)}})},
+   on(f){hs.push(f)},add(w){if(w)peers.add(w)}}})();
+
+/* ---------- runtime ---------- */
+const tops=scenes.map((d,i)=>d.under?-1:i).filter(i=>i>=0);
+const topOf=i=>scenes[i].under?scenes.findIndex(d=>d.key===scenes[i].under):i;
+function goTop(dir){const t=tops.indexOf(topOf(cur));load(tops[(t+dir+tops.length)%tops.length])}
+function goStory(dir){if(dir>0){const n=scenes[cur+1];if(n&&n.under===scenes[topOf(cur)].key)load(cur+1)}else if(scenes[cur].under)load(cur-1)}
+function load(i,keep){
+  cur=(i+scenes.length)%scenes.length;const d=scenes[cur];
+  Object.values(layers).forEach(l=>l.replaceChildren());
+  timers=[];parts=[];nodes={};stats={};statsDirty=true;clock=0;api.s={};lastPop={};
+  if(!keep){on={};(d.toggles||[]).forEach(t=>on[t.k]=!!t.def)}
+  (d.sliders||[]).forEach(t=>{if(vals[t.k]===undefined)vals[t.k]=t.def});
+  $('#seg').textContent=d.seg;$('#title').textContent=d.title;$('#say').textContent=d.say||'';$('#foot').textContent=d.foot||'';
+  document.querySelectorAll('#tabs button').forEach((b,j)=>b.setAttribute('aria-current',j===cur));
+  renderButtons();api.status('','');if(!P)d.build(api);drawNotes();showReal(false);$('#realbtn').disabled=!REAL[d.key];$('#realbtn').title=REAL[d.key]?'':'No public incident matches this exact problem';
+  try{history.replaceState(null,'','#'+d.key)}catch(e){}
+}
+const TK=['Q','W','E'],AK=['A','S','D'];
+let beatNow=0,lastSync=0,lastSnap='',seenAt=-1e9,lastHello=-1e9;
+const snapshot=()=>({t:'state',beat:api.s.beat,real:realOn,cur,on:{...on},vals:{...vals},playing,stats,say:$('#say').textContent,pill:{text:$('#pill').textContent,tone:$('#pill').className}});
+function setLink(){const ok=performance.now()-seenAt<3000,l=$('#link');
+  l.textContent=ok?'● Audience screen connected':'○ No audience screen yet: press “Open the audience screen”';l.className='linkst '+(ok?'ok':'bad')}
+function fixItems(d){return[...(d.groups||[]).flatMap(g=>g.items).filter(x=>x.toggle),...(d.toggles||[]).map((t,i)=>({...t,key:TK[i]})),...(d.actions||[]).map((t,i)=>({...t,key:AK[i]}))]}
+function drawNotes(){if(!P)return;const d=scenes[cur],H=HINTS[d.key]||{},ol=$('#hints');ol.replaceChildren();
+  (d.beats||[]).forEach((b,i)=>{const li=document.createElement('li'),sp=document.createElement('span'),dv=document.createElement('div'),bb=document.createElement('b'),p=document.createElement('p');
+    sp.className='m';sp.textContent=i+1;bb.textContent=b.head;p.textContent=b.ask;dv.append(bb);li.className=i===beatNow?'on':'';li.append(sp,dv,p);ol.appendChild(li)});
+  fixItems(d).filter(x=>H[x.k]).forEach(x=>{const [m,why]=H[x.k],li=document.createElement('li'),sp=document.createElement('span'),b=document.createElement('b'),kb=document.createElement('kbd'),p=document.createElement('p'),dv=document.createElement('div');
+    sp.className='m '+(m==='✓'?'ok':m==='✗'?'bad':'warn');sp.textContent=m;b.textContent=x.label;kb.textContent=x.key;p.textContent=why;dv.append(b,kb);
+    li.className=on[x.k]?'on':'';li.append(sp,dv,p);ol.appendChild(li)});
+  const R0=REAL[d.key];$('#dial').textContent=(H._dial?'Slider: '+H._dial:'')+`${H._dial?'  ·  ':''}`+(R0?`X shows: ${R0.c.map(c=>c.org+' '+c.date.slice(-4)).join(', ')}`:'X: no public incident matches this exact problem, so there are no cards.')}
+function renderChips(){const d=scenes[cur],c=$('#chips');c.replaceChildren();
+  (d.sliders||[]).forEach(t=>{const e=document.createElement('span');e.className='dial';e.textContent=`${t.label}: ${t.show?t.show(vals[t.k]):vals[t.k]+(t.unit||'')}`;c.appendChild(e)});
+  fixItems(d).filter(x=>on[x.k]).forEach(x=>{const e=document.createElement('span');e.textContent=x.label;c.appendChild(e)})}
+function renderButtons(){const d=scenes[cur];
+  const sl=$('#sliders');sl.replaceChildren();$('#sldwrap').hidden=!(d.sliders||[]).length;
+  (d.sliders||[]).forEach(t=>{const lb=document.createElement('label'),sp=document.createElement('span'),o=document.createElement('output'),r=document.createElement('input');
+    sp.textContent=t.label;r.type='range';r.min=t.min;r.max=t.max;r.step=t.step;r.value=vals[t.k];r.id='sld-'+t.k;
+    const sh=()=>o.textContent=t.show?t.show(vals[t.k]):vals[t.k]+(t.unit||'');sh();
+    r.oninput=()=>{vals[t.k]=+r.value;sh();if(P)return link.send({t:'slide',k:t.k,v:vals[t.k]});d.onSlide&&d.onSlide(t.k,api)};lb.append(sp,o,r);sl.appendChild(lb)});
+  const tg=$('#toggles');tg.replaceChildren();$('#togwrap').hidden=!(d.toggles||[]).length;
+  (d.toggles||[]).forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.id='tog-'+t.k;
+    b.setAttribute('aria-pressed',!!on[t.k]);b.innerHTML=`<span></span><kbd>${TK[i]}</kbd>`;b.firstChild.textContent=t.label;
+    b.onclick=()=>toggle(i);tg.appendChild(b)});
+  if(MODE==='audience')renderChips();if(P)drawNotes();
+  const ac=$('#actions');ac.replaceChildren();$('#actwrap').hidden=!(d.actions||[]).length;
+  (d.actions||[]).forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.id='act-'+t.k;
+    b.innerHTML=`<span></span><kbd>${AK[i]}</kbd>`;b.firstChild.textContent=t.label;b.onclick=()=>P?link.send({t:'key',k:AK[i]}):t.fn(api);ac.appendChild(b)});
+  const gw=$('#groups');gw.replaceChildren();gw.hidden=!d.groups;
+  (d.groups||[]).forEach(g=>{const w=document.createElement('div'),h=document.createElement('h2'),bx=document.createElement('div');
+    h.textContent=g.title;bx.className='btns compact';
+    g.items.forEach(it=>{const b=document.createElement('button');b.type='button';b.id='grp-'+it.k;b.innerHTML='<span></span><kbd></kbd>';
+      b.firstChild.textContent=it.label;b.lastChild.textContent=it.key;if(it.toggle)b.setAttribute('aria-pressed',!!on[it.k]);
+      b.onclick=()=>groupAct(it);bx.appendChild(b)});
+    w.append(h,bx);gw.appendChild(w)});
+}
+function groupAct(it){if(P)return link.send({t:'key',k:it.key});if(it.toggle){on[it.k]=!on[it.k];renderButtons();scenes[cur].onToggle(it.k,api)}else it.fn(api)}
+function toggle(i){if(P)return link.send({t:'key',k:TK[i]});const d=scenes[cur],t=(d.toggles||[])[i];if(!t)return;on[t.k]=!on[t.k];
+  if(t.rebuild)load(cur,true);else{renderButtons();d.onToggle&&d.onToggle(t.k,api)}}
+function renderStats(){if(!statsDirty)return;statsDirty=false;const dl=$('#stats');dl.replaceChildren();
+  for(const k in stats){const s=stats[k],div=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=s.label;dd.textContent=s.value;dd.className=s.tone||'';div.append(dt,dd);dl.appendChild(div)}}
+function frame(now){const dt=Math.min(64,now-last);last=now;
+  if(MODE==='audience'&&now-lastSync>200){lastSync=now;const m=snapshot(),j=JSON.stringify(m);if(j!==lastSnap){lastSnap=j;link.send(m)}}
+  if(P&&now-seenAt>3000&&now-lastHello>2000){lastHello=now;link.send({t:'hello'});setLink()}
+  if(playing&&!P){clock+=dt;
+    if(timers.length){const due=[];timers=timers.filter(t=>t.t<=clock?(due.push(t),false):true);due.sort((x,y)=>x.t-y.t).forEach(t=>t.fn())}
+    for(let i=parts.length-1;i>=0;i--){const p=parts[i],u=(clock-p.t0)/p.dur;
+      if(u>=1){p.el.remove();parts.splice(i,1);p.cb&&p.cb();continue}
+      if(u<0){p.el.style.visibility='hidden';continue}
+      p.el.style.visibility='';const e=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+      p.el.setAttribute('cx',p.x0+(p.x1-p.x0)*e);p.el.setAttribute('cy',p.y0+(p.y1-p.y0)*e)}
+    for(const id in nodes){const n=nodes[id];if(!n.cap)continue;const r=api.load(id),ratio=r/n.cap;
+      n.mf.setAttribute('width',n.w*Math.min(ratio,1.6)/1.6);n.mf.setAttribute('class','mfill'+(ratio>1?' bad':ratio>.7?' warn':''));
+      n.mx.textContent=`${r}/s · capacity ${n.cap}/s`;n.state('hot',ratio>1)}
+    const d=scenes[cur];d.frame&&d.frame(api);
+  }
+  renderStats();requestAnimationFrame(frame)}
+function setPlay(v){playing=v;$('#play').textContent=v?'Pause':'Play'}
+
+const tabs=$('#tabs');
+scenes.forEach((d,i)=>{const b=document.createElement('button');b.type='button';b.id='tab-'+d.key;b.innerHTML=`<b>${d.under?'↓':tops.indexOf(i)+1}</b><span></span>`;b.lastChild.textContent=d.tab;b.onclick=()=>P?link.send({t:'scene',i}):load(i);tabs.appendChild(b)});
+$('#play').onclick=()=>P?link.send({t:'key',k:' '}):setPlay(!playing);
+$('#restart').onclick=()=>P?link.send({t:'key',k:'r'}):load(cur,true);
+const fs=()=>{const m=$('#show');if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else if(m.requestFullscreen)m.requestFullscreen().catch(()=>{})};
+$('#fs').onclick=fs;
+$('#realbtn').onclick=()=>P?link.send({t:'key',k:'x'}):showReal(!realOn);
+let realOn=false;
+function showReal(v){realOn=!!v;const el=$('#real'),R0=REAL[scenes[cur].key];$('#realbtn').setAttribute('aria-pressed',realOn);
+  if(!realOn||!R0){realOn=false;el.hidden=true;el.replaceChildren();$('#realbtn').setAttribute('aria-pressed',false);return}
+  el.replaceChildren();const k=document.createElement('p'),h=document.createElement('h2'),g=document.createElement('div');
+  k.className='rk';k.textContent=scenes[cur].seg;h.className='rh';h.textContent=R0.h;g.className='cards';
+  R0.c.forEach(c=>{const a=document.createElement('article'),o=document.createElement('div'),w=document.createElement('div'),t=document.createElement('p'),x=document.createElement('p'),l=document.createElement('a');
+    o.className='org';o.textContent=c.org;w.className='when';w.textContent=c.date;t.className='ttl';t.textContent=c.title;x.className='txt';x.textContent=c.text;
+    l.href=c.url;l.target='_blank';l.rel='noopener';l.textContent=c.url.replace(/^https?:\/\/(www\.)?/,'');l.title=c.pub;a.append(o,w,t,x,l);g.appendChild(a)});
+  el.append(k,h,g);el.hidden=false}
+function handleKey(k){
+  if(k==='x'||k==='X')return showReal(!realOn);
+  if(k==='Escape'&&realOn)return showReal(false);
+  if(k==='ArrowRight')goTop(1);else if(k==='ArrowLeft')goTop(-1);
+  else if(k==='ArrowDown')goStory(1);else if(k==='ArrowUp')goStory(-1);
+  else if(k===' ')setPlay(!playing);
+  else if(k==='r'||k==='R')load(cur,true);else if(k==='f'||k==='F')fs();
+  else if(/^[0-9]$/.test(k)&&tops[(+k||10)-1]!==undefined)load(tops[(+k||10)-1]);
+  else{const u=k.toUpperCase(),g=(scenes[cur].groups||[]).flatMap(x=>x.items).find(x=>x.key===u);if(g)return groupAct(g);const ti=TK.indexOf(u),ai=AK.indexOf(u);if(ti>=0)toggle(ti);else if(ai>=0){const a=(scenes[cur].actions||[])[ai];a&&a.fn(api)}}}
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.target&&e.target.type==='range'&&/^Arrow|^Home$|^End$|^Page/.test(e.key))return;const k=e.key;
+  if(k===' '||k==='ArrowDown'||k==='ArrowUp')e.preventDefault();
+  if(P){if(k!=='f'&&k!=='F'&&k.length<=10)link.send({t:'key',k});return}
+  handleKey(k)});
+const start=scenes.findIndex(d=>d.key===location.hash.replace(/^#((audience|presenter)\/?)?/,''));
+if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!MODE)setPlay(false);
+if(MODE)document.body.classList.add(MODE);
+$('#notes').hidden=!P;
+$('#pv').textContent=P?'Open the audience screen':'Presenter view';
+$('#pv').onclick=()=>{const w=window.open(location.href.split('#')[0]+'#audience/'+scenes[cur].key,'hib-audience');link.add(w);
+  if(!P){window.name='hib-presenter';location.hash='presenter/'+scenes[cur].key;location.reload()}};
+if(MODE==='audience')link.on(m=>{if(m.from!=='presenter')return;
+  if(m.t==='hello')lastSnap='';
+  else if(m.t==='key')handleKey(m.k);
+  else if(m.t==='scene')load(m.i);
+  else if(m.t==='slide'&&m.k in vals){vals[m.k]=m.v;renderButtons();const d=scenes[cur];d.onSlide&&d.onSlide(m.k,api)}});
+if(P)link.on(m=>{if(m.from!=='audience'||m.t!=='state')return;seenAt=performance.now();setLink();
+  const moved=m.cur!==cur;if(moved)load(m.cur);
+  const flipped=JSON.stringify(m.on)!==JSON.stringify(on),slid=Object.keys(m.vals).some(k=>vals[k]!==m.vals[k]);on=m.on;vals=m.vals;
+  if(moved||flipped||(slid&&!(document.activeElement&&document.activeElement.type==='range')))renderButtons();
+  if($('#say').textContent!==m.say)$('#say').textContent=m.say;
+  const mi=$('#mirror');if(mi.textContent!==m.pill.text)mi.textContent=m.pill.text;mi.className=m.pill.tone;
+  if(m.beat!==beatNow){beatNow=m.beat;drawNotes()}stats=m.stats;statsDirty=true;setPlay(m.playing);$('#realbtn').setAttribute('aria-pressed',!!m.real)});
+load(start<0?0:start);
+addEventListener('hashchange',()=>{const j=scenes.findIndex(d=>'#'+d.key===location.hash);if(j>=0&&j!==cur)load(j)});
+requestAnimationFrame(t=>{last=t;frame(t)});
+</script>
