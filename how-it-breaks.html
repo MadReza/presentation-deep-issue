@@ -321,7 +321,7 @@ const scenes=[
   const panel=mk('g',{},layers.fx),caseG=mk('g',{},layers.fx);
   const fmt=ms=>ms>=1000?(ms/1000).toFixed(1)+' s':(ms<10?ms.toFixed(1):Math.round(ms))+' ms';
   s.layout=()=>{redis.g.style.display=rEdge.style.display=o.cache?'':'none';
-   dbEdge.classList.toggle('dashed',vals.lat>=20);farT.textContent=`${vals.lat} ms per round trip`};
+   dbEdge.classList.toggle('dashed',vals.lat>=20);farT.textContent=s.seen.has('db')?`${vals.lat} ms per round trip`:''};
   const sim=()=>{const N=vals.n,n=o.page?Math.min(N,20):N,rtt=Math.max(.5,vals.lat-.4),f=(o.index?.5:1)*(o.big?.7:1),ex=.4*f,app=30;
    let mode,list;
    if(o.join){mode='join';const e=2.5*f;list=[{t:0,d:rtt+e,e,sql:'SELECT … JOIN order_items'}]}
@@ -364,7 +364,7 @@ const scenes=[
     const med=[...r.list].sort((x,y)=>x.d-y.d)[r.list.length>>1].d;
     row(570,'Median request (as the app sees it)',fmt(med),'ok');row(625,'p99 request',fmt(med*1.4),'ok');row(680,'Slow-query log (over 100 ms)','empty','ok');row(735,'Database CPU','6%','ok',.06);
     verdict(`Each request to the database is fast: ${fmt(med)}.`);
-    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','A slow query?',`median request ${fmt(med)}`);a.say('Every database request is fast, yet the page is slow. What are we missing?')}}
+    if(!s.seen.has(k)){s.seen.add(k);s.layout();db.sub(`median ${fmt(med)}`);note('✗','bad','A slow query?',`median request ${fmt(med)}`);a.say('Every database request is fast, yet the page is slow. What are we missing?')}}
    if(k==='code'){s.panelKind=k;const m=o.join?'join':o.batch?'batch':'lazy';box({lazy:'OrderController.java',join:'OrderRepository.java',batch:'application.properties'}[m]);
     CODE[m].forEach(([t,c],i)=>{mk('text',{x:70,y:575+i*40,class:'code'+(c?' '+c:'')},panel).textContent=t});
     verdict(m==='lazy'?(s.revealed?`Looks like one query. The ORM ran ${s.last?s.last.q:'…'}.`:'Looks like one query.'):m==='join'?'One query, items included.':'Still lazy, loaded 25 at a time.');
@@ -417,7 +417,7 @@ const scenes=[
    a.send('web','app',{dur:400,cb:()=>{
     if(hit){a.send('app','redis',{dur:300,cb:()=>{a.pop('redis','cache hit','ok');a.send('redis','app',{cls:'ok',dur:300,cb:done})}});return}
     if(!s.revealed){const med=[...r.list].sort((x,y)=>x.d-y.d)[r.list.length>>1].d;
-     a.send('app','db',{r:14,dur:phase/2+380,cb:()=>{a.hit('db');db.sub(`median ${fmt(med)}`);
+     a.send('app','db',{r:14,dur:phase/2+380,cb:()=>{a.hit('db');db.sub(s.seen.has('db')?`median ${fmt(med)}`:'answered');
       a.send('db','app',{cls:'ok',r:14,dur:phase/2+380,cb:()=>{if(o.cache&&g===s.gen){s.cached.add(key);a.send('app','redis',{cls:'ok',dur:300});a.pop('redis','stored','ok')}done()}})}});return}
     let back=0;const big=r.mode==='join'||r.mode==='batch';
     r.list.forEach((it,i)=>a.at(it.t/r.end*phase,()=>a.send('app','db',{r:big?14:5,spread:big?0:30,dur:380,cb:()=>{a.hit('db');s.qc++;db.sub(`${s.qc} quer${s.qc>1?'ies':'y'}`);
