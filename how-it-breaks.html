@@ -747,10 +747,10 @@ const scenes=[
  frame(a){a.s.tick()}},
 
 {key:'stale-access',under:'herd',seg:'Segment 2 · A true story',tab:'Stale access',title:'One wrong answer',
- say:'At 09:02 an admin removes dealer C from a user. The user still sees dealer C. What would you check first?',
+ say:'A user reports that dealer C is broken: it opened fine this morning, now it fails with a 403. Support says “log out and log in”, and that fixes it. What would you check first?',
  foot:'An illustration of a true story: names, lifetimes and timings are the model. 1 s on screen is 20 s. Red dots: a dealer page the user should not see. Amber: a failed page.',
  groups:[
-  {title:'Run it',items:[{k:'chg',key:'M',label:'Admin changes dealer C access',fn(a){a.s.change()}}]},
+  {title:'Run it',items:[{k:'chg',key:'M',label:'Run the morning again',fn(a){a.s.run()}}]},
   {title:'Investigate',items:[
    {k:'db',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
    {k:'ours',key:'S',label:'Check our service',fn(a){a.s.look('ours')}},
@@ -809,15 +809,18 @@ const scenes=[
   s.page=()=>{const h=[];let list;
    if(!o.only&&fresh(s.bc)){h.push('bc');list=s.bc.val}else{list=oursGet(h);if(!o.only){const n=sim();s.bc={val:list,at:n,exp:n+T().b}}}
    const d=list[s.i++%list.length],acc=oursGet(h);let cls='ok',msg=`dealer ${d}`;
-   if(acc.includes(d)){if(!s.db.includes(d)){s.leak++;s.lastLeak=a.clock();cls='bad';msg=`${d}: no access!`}}
+   if(acc.includes(d)){if(!s.db.includes(d)){s.leak++;s.lastLeak=a.clock();if(s.found.db){cls='bad';msg=`${d}: no access!`}}}
    else{s.err++;s.lastErr=a.clock();cls='retry';msg=`${d}: 403`;if(o.heal){s.bc=null;msg+=', refetch'}}
    const t=anim(h,cls);a.at(t,()=>a.pop('br',msg,cls==='ok'?'ok':cls==='bad'?'bad':'warn'))};
   a.every(1500,()=>s.page());
   const lbl=(y,t,cls='pmono')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
   s.look=k=>{s.panelKind=k;const ch=s.changed!=null;
-   if(k==='db'){found('usr','db');box('Postgres · user 1042 · owned by User service');row(570,'Dealer access',s.db.join(', '),'ok');row(625,'Last change',ch?`${hm(s.changed)}, dealer C ${s.removed?'removed':'given back'}`:'none yet','ok');
-    verdict('The database is right.');
-    if(ch&&!s.seen.has(k)){s.seen.add(k);note('✗','bad','Wrong data in the database?',`it says ${s.db.join(', ')}`);a.say(`The database says ${s.db.join(', ')}. So where does the old answer come from?`)}}
+   if(k==='db'){found('usr','db');box('Postgres · user 1042 · owned by User service');
+    lbl(565,'SELECT dealer FROM dealer_access WHERE user_id = 1042;','logq');lbl(600,`  → ${s.db.join(', ')}`);
+    lbl(650,"SELECT at, who, action FROM access_audit WHERE user_id = 1042 AND dealer = 'C';",'logq');
+    lbl(685,'  → Aug 14  10:31:07  admin ops-lead  granted');if(ch)lbl(720,`  → today   ${hm(s.changed)}  admin ops-lead  ${s.removed?'removed':'granted'}`);
+    verdict(ch&&s.removed?`No access to dealer C since ${hm(s.changed)}: an admin removed it. The 403 is right.`:`User 1042 has dealers ${s.db.join(', ')}.`);
+    if(ch&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','The 403 is right',`access removed at ${hm(s.changed)}`);a.say(`The database and its audit log agree: an admin removed dealer C at ${hm(s.changed)}. The 403 is correct. So why does the app still offer dealer C, and what did it show before the 403s?`)}}
    if(k==='usr'){found('usr','db','uc');box('User service · another team');row(570,'Its cache for user 1042',fresh(s.uc)?s.uc.val.join(', '):'empty','ok');
     row(625,'When access changes','clears its own cache','ok');row(680,'Tells its callers',o.evt?'yes: AccessChanged':'no',o.evt?'ok':'bad');
     verdict(o.evt?'The owner is right, and it tells everyone.':'The owner is right. It cleared its cache and told nobody.');
@@ -862,7 +865,7 @@ const scenes=[
     if(!fresh(c)){nd.sub('empty');nd.state('hot',false);return}
     nd.sub(`${c.val.join(', ')} · ${c.exp===Infinity?'until logout':left(c.exp-n)}`);nd.state('hot',!same(c.val,s.db))});
    const F=s.found;
-   a.stat('leak','Pages shown without access',String(s.leak),s.leak?'bad':'ok');
+   if(F.db)a.stat('leak','Pages shown without access',String(s.leak),s.leak?'bad':'ok');
    a.stat('err','Dealer pages failing',String(s.err),s.err?'warn':'ok');
    if(F.db)a.stat('db','Dealers in the database',s.db.join(', '),'ok');
    const shown=!o.only&&fresh(s.bc)?s.bc.val:null;
@@ -875,12 +878,13 @@ const scenes=[
    /* judge by how long any copy disagreed with the database, not by which pages happened to load */
    const off=c=>!o.only&&fresh(c)&&!same(c.val,s.db),oOff=off(s.oc),bOff=off(s.bc);
    if(s.changed!=null&&(oOff||bOff))s.staleFor+=(now-s.lastTick)/1000*SC;s.lastTick=now;
-   if(now-s.lastLeak<2500)a.status('Showing a dealer this user lost','bad');
+   if(F.db&&now-s.lastLeak<2500)a.status('Showing a dealer this user lost','bad');
    else if(now-s.lastErr<2500)a.status(F.bc?'Asks for a dealer it lost: 403':'Dealer C pages fail: 403','warn');
    else if(s.changed==null)a.status('User has dealers A, B, C','');
    else if(oOff&&F.oc)a.status('Our cache still has the old dealer list','bad');
    else if(bOff&&F.bc)a.status('The browser still has the old dealer list','warn');
-   else if(oOff||bOff)a.status(s.removed?'Dealer C removed, but the user still sees it':'Dealer C given back, but the user can’t see it','bad');
+   else if((oOff||bOff)&&F.db)a.status(s.removed?'Dealer C removed, but the user still sees it':'Dealer C given back, but the user can’t see it','bad');
+   else if(oOff||bOff)a.status(`Dealers ${(bOff?s.bc:s.oc).val.join(', ')} listed`,'');
    else a.status(`Correct: dealers ${s.db.join(', ')}`,'ok');
    const p=s.pending;if(p&&p.gen===s.gen&&now-s.c0>=VERDICT_AT){s.pending=null;
     const right=c=>o.only||!fresh(c)||same(c.val,s.db),fine=right(s.bc)&&right(s.oc);
