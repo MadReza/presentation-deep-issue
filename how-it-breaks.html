@@ -149,7 +149,9 @@ body.presenter .stagewrap,#notes[hidden]{display:none}
 .tb-app{fill:var(--cut)} .tb-net{fill:var(--warn)} .tb-db{fill:var(--ok)}
 .cmark{font:700 22px var(--body);fill:var(--muted)} .cmark.ok{fill:var(--ok)} .cmark.bad{fill:var(--bad)} .cmark.warn{fill:var(--warn)}
 .ctext{font:700 19px var(--body);fill:var(--ink)} .csub{font:400 16px var(--body);fill:var(--muted)}
-@media (prefers-reduced-motion:reduce){.pop{animation-duration:.01s;opacity:1}.crash .shape{animation:none}}
+.reveal{animation:reveal 1.1s ease-out}
+@keyframes reveal{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.pop{animation-duration:.01s;opacity:1}.crash .shape{animation:none}.reveal{animation:none}}
 
 /* Audience screen: give the stage more width and keep evidence text readable on a projector. */
 body.audience main{grid-template-columns:minmax(0,1fr) clamp(240px,17vw,320px)}
@@ -279,6 +281,12 @@ function caseKit(a,s){
 }
 
 /* ---------- scenes ---------- */
+/* the herd scene hides its cache until the room finds it; its cache-only buttons wait until then (the presenter window always shows them) */
+const herdFound=a=>!!(a.s.found&&a.s.found.cache),HERD_HR_DROP=85;
+/* the 7 AM rush leads with Inventory's threads; the call counts wait until the room has seen them run out */
+const rushThreads=a=>!!(a.s.found&&a.s.found.threads);
+/* Stale access opens on the symptom; each layer appears when the room checks it, the browser's copy last */
+const staleF=k=>a=>!!(a.s.found&&a.s.found[k]);
 const scenes=[
 {key:'n-plus-one',seg:'Segment 1',tab:'N+1',title:'The slow page',
  say:'Customers say “My orders” is slow. What would you check first?',
@@ -430,7 +438,7 @@ const scenes=[
 
 {key:'herd',seg:'Segment 2',tab:'Herd',title:'The freeze',
  say:'Every few seconds the whole site freezes, then recovers on its own. What would you check first?',
- foot:'Simulated and scaled down: each dot stands for many customers, and Postgres’s capacity is drawn as 10 queries a second; past that, queries wait in line. Hot keys live 7 s in Redis.',
+ foot:'Simulated and scaled down: each dot stands for many customers. A red dot back to a customer is a page that took over 1 s: for them, it timed out.',
  sliders:[{k:'cust',label:'Customers online',min:18,max:36,step:6,def:36}],
  groups:[
   {title:'Investigate',items:[
@@ -438,45 +446,57 @@ const scenes=[
    {k:'server',key:'S',label:'Check the server',fn(a){a.s.look('server')}},
    {k:'db',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
    {k:'trace',key:'T',label:'Trace a slow request',fn(a){a.s.look('trace')}},
-   {k:'keys',key:'C',label:'Inspect the cache keys',fn(a){a.s.look('keys')}}]},
+   {k:'keys',key:'C',label:'Inspect the cache keys',when:herdFound,fn(a){a.s.look('keys')}}]},
   {title:'The room’s fix',items:[
-   {k:'jitter',key:'J',label:'Jitter the TTLs',toggle:1},
-   {k:'coalesce',key:'O',label:'One rebuild per key',toggle:1},
-   {k:'refresh',key:'E',label:'Refresh before expiry',toggle:1},
-   {k:'longttl',key:'L',label:'Longer TTL (21 s)',toggle:1},
-   {k:'bigdb',key:'B',label:'Bigger database (20/s)',toggle:1}]}],
+   {k:'jitter',key:'J',label:'Jitter the TTLs',toggle:1,when:herdFound},
+   {k:'coalesce',key:'O',label:'One rebuild per key',toggle:1,when:herdFound},
+   {k:'refresh',key:'E',label:'Refresh before expiry',toggle:1,when:herdFound},
+   {k:'longttl',key:'L',label:'Longer TTL (21 s)',toggle:1,when:herdFound},
+   {k:'bigdb',key:'B',label:'Bigger database (20/s)',toggle:1,when:herdFound}]}],
  build(a){
-  const s=a.s,o=a.on,{fmt,panel,note,box,row,verdict}=caseKit(a,s);
+  const s=a.s,o=a.on,{fmt,panel,note,box,row,verdict}=caseKit(a,s),foot0=$('#foot').textContent;
   const cap=()=>o.bigdb?20:10,ttl=()=>o.longttl?21000:7000,newTtl=()=>ttl()*(o.jitter?rand(.9,1.1):1);
-  Object.assign(s,{baseWorst:0,lat:[],series:[],req:[],hits:[],revealed:false,pending:null,slowest:null,burst:0,burstT:0,basePeak:0,anyToggle:false,lastSample:0});
+  Object.assign(s,{baseWorst:0,lat:[],series:[],req:[],hits:[],arr:[],late:[],found:{cache:false,db:false,keys:false},hrSeen:false,pending:null,slowest:null,burst:0,burstT:0,basePeak:0,anyToggle:false,lastSample:0});
   for(let i=0;i<36;i++)a.node('c'+i,80+(i%6)*40,110+Math.floor(i/6)*46,'',{kind:'dot'});
   const crowd=a.text(180,410,'','note m');
-  const cache=a.node('cache',640,240,'Redis',{kind:'cache',w:330,h:300,ly:132,sub:'hit rate …'});
-  const db=a.node('db',1060,240,'Postgres',{kind:'db',cap:10});
-  a.edge('cache','db');
-  const slotG=mk('g',{},layers.fx);slotG.style.display='none';
+  /* the room first sees only the API it calls; Redis, Postgres and the key expiries appear as the investigation finds them */
+  const svc=a.node('svc',450,240,'Storefront API',{w:240,h:130,sub:''});
+  const cache=a.node('cache',800,240,'Redis',{kind:'cache',w:300,h:300,ly:132,sub:'hit rate …'});
+  const db=a.node('db',1120,240,'Postgres',{kind:'db',cap:10});
+  const eSC=a.edge('svc','cache'),eCD=a.edge('cache','db'),eSD=a.edge('svc','db');
+  const slotG=mk('g',{},layers.fx);
+  [cache.g,db.g,eSC,eCD,eSD,slotG].forEach(e=>e.classList.add('reveal'));
   s.keys=['home','menu','deals','top-10'].map((nm,i)=>{const y=212+i*44;
-   mk('text',{x:500,y:y+6,class:'slotname'},slotG).textContent=nm;
-   mk('rect',{x:580,y:y-8,width:190,height:16,rx:8,class:'slotbar'},slotG);
-   const f=mk('rect',{x:580,y:y-8,width:190,height:16,rx:8,class:'slotfill'},slotG);
+   mk('text',{x:668,y:y+6,class:'slotname'},slotG).textContent=nm;
+   mk('rect',{x:752,y:y-8,width:180,height:16,rx:8,class:'slotbar'},slotG);
+   const f=mk('rect',{x:752,y:y-8,width:180,height:16,rx:8,class:'slotfill'},slotG);
    return{nm,set:0,ttl:7000,exp:7000,inflight:0,waiters:[],refreshing:false,f}});
+  const show=(e,v)=>{e.style.display=v?'':'none'};
+  const layout=()=>{const f=s.found;show(cache.g,f.cache);show(db.g,f.db);show(eSC,f.cache);show(eCD,f.cache&&f.db);show(eSD,f.db&&!f.cache);show(slotG,f.keys);
+   $('#foot').textContent=foot0+(f.cache?' Hot keys live 7 s in Redis.':'')+(f.db?' Postgres’s capacity is drawn as 10 queries a second; past that, queries wait in line.':'')};
+  const reveal=k=>{if(s.found[k])return false;s.found[k]=true;layout();renderButtons();return true};
+  layout();
+  /* a hop to a layer nobody has found yet still takes its time, just off screen */
+  const vis=id=>id==='svc'||s.found[id],C=()=>s.found.cache?'cache':'svc',D=()=>s.found.db?'db':C();
+  const hop=(f,t,op)=>f!==t&&vis(f)&&vis(t)?a.send(f,t,op):a.at(op.dur,op.cb);
   const clockT=t=>{const x=t/1000;return `12:${String(Math.floor(x/60)).padStart(2,'0')}:${(x%60).toFixed(1).padStart(4,'0')}`};
   const crowdUpd=()=>{crowd.textContent=`${vals.cust} customers online`;for(let i=0;i<36;i++)nodes['c'+i].g.style.opacity=i<vals.cust?'':'.25'};
   s.crowdUpd=crowdUpd;crowdUpd();
-  const rec=(ms,t0)=>{s.lat.push({t:a.clock(),ms});const p=s.pending;if(p&&t0>p.start+2500)p.worst=Math.max(p.worst,ms)};
-  const back=(i,ms,t0)=>a.send('cache','c'+i,{cls:'ok',r:5,dur:420,cb:()=>rec(ms,t0)});
-  const rebuild=cb=>a.send('cache','db',{cls:'bad',r:6,spread:40,dur:420,cb:()=>{a.hit('db');const over=Math.max(0,a.load('db')-cap());
-   a.at(350+90*over,()=>a.send('db','cache',{cls:'ok',r:6,spread:40,dur:420,cb:()=>cb(30+over*110,over)}))}});
-  const req=i=>{const k=s.keys[Math.floor(Math.random()*4)];
-   const t0=a.clock();a.send('c'+i,'cache',{r:5,dur:420,cb:()=>{const now=a.clock();s.req.push(now);
+  const rec=(ms,t0)=>{const now=a.clock();s.lat.push({t:now,ms});if(ms>1000)s.late.push(now);const p=s.pending;if(p&&t0>p.start+2500)p.worst=Math.max(p.worst,ms)};
+  const back=(i,ms,t0)=>hop(C(),'svc',{cls:'ok',r:5,dur:200,cb:()=>{rec(ms,t0);a.send('svc','c'+i,{cls:ms>1000?'bad':'ok',r:5,dur:420})}});
+  const rebuild=cb=>hop(C(),D(),{cls:'bad',r:6,spread:40,dur:420,cb:()=>{a.hit('db');const over=Math.max(0,a.load('db')-cap());
+   a.at(350+90*over,()=>hop(D(),C(),{cls:'ok',r:6,spread:40,dur:420,cb:()=>cb(30+over*110,over)}))}});
+  const req=i=>{const k=s.keys[Math.floor(Math.random()*4)],t0=a.clock();
+   a.send('c'+i,'svc',{r:5,dur:420,cb:()=>{s.arr.push(a.clock());hop('svc',C(),{r:5,dur:200,cb:()=>{const now=a.clock();s.req.push(now);
     if(now<k.exp){s.hits.push(now);return back(i,8+Math.random()*6,t0)}
+    if(s.found.cache)a.pop('cache','miss','bad');
     if(o.coalesce&&k.inflight>0){k.waiters.push({i,t0});return}
     k.inflight++;
     rebuild((ms,over)=>{k.inflight--;
      /* without jitter the keys stay on one shared schedule, as if one warm-up wrote them all */
      if(a.clock()>=k.exp){k.ttl=newTtl();if(o.jitter)k.set=a.clock();else{k.set=k.exp;while(k.set+k.ttl<=a.clock())k.set+=k.ttl}k.exp=k.set+k.ttl}
      if(!s.slowest||ms>=s.slowest.ms||a.clock()-s.slowest.t>15000)s.slowest={key:k.nm,ms,over,t:a.clock()};
-     back(i,ms,t0);k.waiters.splice(0).forEach(w=>back(w.i,ms,w.t0))})}})};
+     back(i,ms,t0);k.waiters.splice(0).forEach(w=>back(w.i,ms,w.t0))})}})}})};
   for(let i=0;i<36;i++){const loop=()=>a.at(rand(700,2100),()=>{if(i<vals.cust)req(i);loop()});loop()}
   const drawDash=()=>{box('Dashboard · slowest page, last 30 seconds');
    const X0=150,X1=1200,Y0=840,Y1=560,MAX=3000,toY=v=>Y0-Math.min(v,MAX)/MAX*(Y0-Y1),N=120;
@@ -485,18 +505,19 @@ const scenes=[
   s.look=k=>{s.panelKind=k;
    if(k==='dash'){drawDash();const worst=Math.max(0,...s.series);
     if(!s.seen.has(k)&&worst>500){s.seen.add(k);note('•','','Freezes like clockwork',`every ${ttl()/1000} s, up to ${fmt(worst)}`);a.say(`It spikes like clockwork, every ${ttl()/1000} seconds. What happens every ${ttl()/1000} seconds?`)}}
-   if(k==='server'){box('App servers');
+   if(k==='server'){box('Storefront API servers');
     row(570,'CPU','12%','ok',.12);row(625,'Garbage-collection pauses','none over 100 ms','ok');row(680,'Scheduled jobs','none','ok');row(735,'Errors','timeouts, only in freezes','ok');
-    verdict('The app is fine. It is waiting.');
-    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','A cron job or GC?','nothing scheduled, no pauses');a.say('No cron, no garbage collection. The app is just waiting. On what?')}}
-   if(k==='db'){box('Postgres');
+    verdict('The API is fine. It is waiting.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✗','bad','A cron job or GC?','nothing scheduled, no pauses');a.say('No cron, no garbage collection. The API is just waiting. On what?')}}
+   if(k==='db'){const first=reveal('db');box('Postgres');
     row(570,'Load right now',`${a.load('db')} queries/s`,'ok');row(625,'Capacity (scaled)',`${cap()} queries/s`,'ok');
     row(680,'Worst second, last 15 s',`${s.burst} queries`,s.burst>cap()?'bad':'ok',Math.min(1,s.burst/(cap()*3)));row(735,'Slow-query log','the same 4 queries, again and again','ok');
     verdict(s.burst>cap()?`${s.burst} queries in one second, then quiet.`:'Calm right now. Wait for a freeze.');
-    if(!s.seen.has(k)&&s.burst>cap()){s.seen.add(k);note('•','bad','Database swamped',`${s.burst} queries in one second`);a.say(`${s.burst} queries in the same second, then nothing. Why would everyone ask at once?`)}}
+    if(!s.seen.has(k)&&s.burst>cap()){s.seen.add(k);note('•','bad','Database swamped',`${s.burst} queries in one second`);a.say(`${s.burst} queries in the same second, then nothing. Why would everyone ask at once?`)}
+    else if(first)a.say('There is the database behind the API. Calm right now. Look again during a freeze.')}
    if(k==='trace'){const w=s.slowest;
     if(!w||w.ms<300){box('Trace');verdict('No slow request yet. Wait for the next freeze.');return}
-    box(`Trace · GET /${w.key} · ${fmt(w.ms)}`);
+    reveal('cache');box(`Trace · GET /${w.key} · ${fmt(w.ms)}`);
     const L=470,W=730,sc=W/w.ms,bar=(t,d,c,y)=>mk('rect',{x:L+t*sc,y:y-15,width:Math.max(3,d*sc),height:16,rx:3,class:c},panel),
      lbl=(t,y)=>{mk('text',{x:70,y,class:'pmono'},panel).textContent=t};
     lbl(`GET /${w.key}`,570);bar(0,w.ms,'tb-app',570);
@@ -504,8 +525,8 @@ const scenes=[
     lbl('waiting for the database',650);bar(3,w.ms-30,'tb-net',650);
     lbl(`SELECT … FROM ${w.key}`,690);bar(w.ms-27,25,'tb-db',690);
     verdict(`Missed the cache, then waited behind ${w.over} other queries.`);
-    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Everyone rebuilds at once',`cache miss, then ${fmt(w.ms)} in line`);a.say('This request missed the cache, then queued behind dozens of others asking the same question. Why did they all miss together?')}}
-   if(k==='keys'){s.revealed=true;slotG.style.display='';box('Redis · hot keys');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','A cache, and it missed',`then ${fmt(w.ms)} waiting in line`);a.say('Behind the API sits a Redis cache. This request missed it, then waited in line for the database. Watch the hit rate in the next freeze.')}}
+   if(k==='keys'){reveal('cache');reveal('keys');box('Redis · hot keys');
     [['key',70],['cached at',300],['TTL',560],['expires at',760]].forEach(([t,x])=>{mk('text',{x,y:565,class:'pmetric'},panel).textContent=t});
     s.keys.forEach((x,i)=>{const y=610+i*38;[[x.nm,70],[clockT(x.set),300],[fmt(x.ttl),560],[clockT(x.exp),760]].forEach(([t,xx])=>{mk('text',{x:xx,y,class:'pmono'},panel).textContent=t})});
     const exps=s.keys.map(x=>x.exp),together=Math.max(...exps)-Math.min(...exps)<600;
@@ -516,19 +537,25 @@ const scenes=[
    if(!o[k]){s.pending=null;return}
    const [l,sub]={jitter:['Jitter','keys expire at different times'],coalesce:['One rebuild per key','one query per key, rest wait'],refresh:['Refresh early','refreshed before anyone misses'],longttl:['Longer TTL','fewer freezes, just as big'],bigdb:['Bigger database','smaller freeze, bigger bill']}[k];
    s.pending={start:now,k,l,sub,peak:0,worst:0};a.say('Watch the next cycle.')};
-  s.tick=()=>{const now=a.clock();db.cap=cap();
-   s.keys.forEach(k=>{const r=Math.max(0,(k.exp-now)/k.ttl);k.f.setAttribute('width',190*Math.min(1,r));k.f.classList.toggle('exp',r<=0);
+  s.tick=()=>{const now=a.clock(),f=s.found;db.cap=cap();
+   s.keys.forEach(k=>{const r=Math.max(0,(k.exp-now)/k.ttl);k.f.setAttribute('width',180*Math.min(1,r));k.f.classList.toggle('exp',r<=0);
     if(o.refresh&&!k.refreshing&&k.exp>now&&k.exp-now<1200){k.refreshing=true;rebuild(()=>{k.refreshing=false;k.ttl=newTtl();k.set=a.clock();k.exp=k.set+k.ttl})}});
-   s.lat=s.lat.filter(x=>now-x.t<1000);s.req=s.req.filter(t=>now-t<5000);s.hits=s.hits.filter(t=>now-t<5000);
+   s.lat=s.lat.filter(x=>now-x.t<1000);s.req=s.req.filter(t=>now-t<5000);s.hits=s.hits.filter(t=>now-t<5000);s.arr=s.arr.filter(t=>now-t<1000);s.late=s.late.filter(t=>now-t<5000);
    const hr=s.req.length?Math.round(s.hits.length/s.req.length*100):100;cache.sub(`hit rate ${hr}%`);
    const load=a.load('db'),worst=Math.max(10,...s.lat.map(x=>x.ms));
+   svc.sub(`${s.arr.length} requests/s`);svc.state('hot',worst>500);
    if(load>=s.burst||now-s.burstT>15000){s.burst=load;s.burstT=now}
    if(!s.anyToggle){s.basePeak=Math.max(s.basePeak,load);s.baseWorst=Math.max(s.baseWorst,worst)}
    if(now-s.lastSample>=250){s.lastSample=now;s.series.push(Math.max(10,...s.lat.filter(x=>now-x.t<250).map(x=>x.ms)));if(s.series.length>120)s.series.shift();if(s.panelKind==='dash')drawDash()}
    a.stat('p','Slowest page, last second',fmt(worst),worst>500?'bad':'ok');
-   a.stat('hr','Cache hit rate, last 5 s',hr+'%',hr<90?'warn':'ok');
-   a.stat('dbl','Database load',`${load}/s of ${cap()}/s`,load>cap()?'bad':'ok');
-   a.status(worst>500?'The site is frozen':load>cap()?'Database overloaded':'Site is fine',worst>500?'bad':load>cap()?'warn':'ok');
+   a.stat('to','Timeouts (over 1 s), last 5 s',String(s.late.length),s.late.length?'bad':'ok');
+   if(f.cache)a.stat('hr','Cache hit rate, last 5 s',hr+'%',hr<90?'warn':'ok');
+   if(f.db)a.stat('dbl','Database load',`${load}/s of ${cap()}/s`,load>cap()?'bad':'ok');
+   const over=f.db&&load>cap();
+   a.status(worst>500?'The site is frozen':over?'Database overloaded':'Site is fine',worst>500?'bad':over?'warn':'ok');
+   /* once the cache is on screen, log the first dip at its lowest point, when it recovers */
+   if(f.cache&&!s.hrSeen){if(hr<HERD_HR_DROP)s.hrLow=Math.min(s.hrLow??100,hr);else if(s.hrLow!=null){s.hrSeen=true;note('•','warn',`Hit rate fell to ${s.hrLow}%`,'in the freeze, then recovered');
+    a.say(`In the freeze the hit rate fell to ${s.hrLow}%, then recovered on its own. Every miss goes to the database. How many arrive at once?`)}}
    const p=s.pending;if(p){if(now-p.start>2500)p.peak=Math.max(p.peak,load);
     if(now-p.start>Math.min(1.5*ttl(),ttl()+3000)+1500){s.pending=null;const base=Math.max(s.baseWorst,2000),w=Math.max(p.worst,10),
       /* a longer TTL only spaces the freezes out; any freeze left is as big as before */
@@ -542,16 +569,16 @@ const scenes=[
  frame(a){a.s.tick()}},
 {key:'herd-7am',under:'herd',seg:'Segment 2 · A true story',tab:'7 AM rush',title:'The 7 AM rush',
  say:'The partner’s new API only answers from 7:00 to 12:00, and the inventory and appointments it holds are time sensitive. At 7:00 a scheduled job in another service puts 3,000 items on a queue, and our booking sync picks them up. We have handled 30,000 calls before. What could go wrong?',
- foot:'A scaled illustration, not measured data. From the real story: the 7:00 cron, the queue, one partner call per item, many Inventory calls. The model: 200 listener threads, 500 calls a second per pod, Postgres caps at 4,000, a 2 s timeout, 3 tries. 4× speed. Amber dots are retries.',
+ foot:'A scaled illustration, not measured data. From the real story: the 7:00 cron, the queue, one partner call per item, many Inventory calls. The model: 200 listener threads, 100 Inventory worker threads and 500 calls a second per pod, Postgres caps at 4,000, a 2 s timeout, 3 tries. 4× speed. Amber dots are retries.',
  sliders:[{k:'items',label:'Items to fetch at 7:00',min:1000,max:6000,step:1000,def:3000,show:v=>v.toLocaleString('en-CA')},
   {k:'pods',label:'Inventory service pods',min:0,max:4,step:1,def:0,show:v=>`${2**v}`}],
  groups:[
   {title:'Run it',items:[{k:'run',key:'M',label:'Run the 7:00 sync again',fn(a){a.s.run()}}]},
   {title:'Investigate',items:[
-   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
-   {k:'sync',key:'S',label:'Check the sync job',fn(a){a.s.look('sync')}},
    {k:'svc',key:'D',label:'Check Inventory service',fn(a){a.s.look('svc')}},
-   {k:'trace',key:'T',label:'Trace one item',fn(a){a.s.look('trace')}},
+   {k:'sync',key:'S',label:'Check the sync job',fn(a){a.s.look('sync')}},
+   {k:'dash',key:'V',label:'Look at the dashboard',when:rushThreads,fn(a){a.s.look('dash')}},
+   {k:'trace',key:'T',label:'Trace one item',when:rushThreads,fn(a){a.s.look('trace')}},
    {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
   {title:'The room’s fix',items:[
    {k:'jitter',key:'J',label:'Spread the starts over 5 min',toggle:1},
@@ -570,6 +597,12 @@ const scenes=[
   const app=a.node('app',1020,110,'Customer app',{w:250,h:96,sub:''});
   const db=a.node('db',1040,330,'Postgres',{kind:'db',sub:''});
   a.edge('sync','tp');a.edge('sync','svc');a.edge('app','svc');a.edge('svc','db');
+  /* Inventory's worker threads, on the stage from the start: the one number the room should see first */
+  const TH=()=>100*pods(),thY=svc.y+svc.h/2+16;s.found={threads:false,calls:false};s.thr=0;
+  mk('rect',{x:svc.x-svc.w/2,y:thY,width:svc.w,height:12,rx:6,class:'mtrack'},svc.g);
+  const thF=mk('rect',{x:svc.x-svc.w/2,y:thY,width:0,height:12,rx:6,class:'mfill'},svc.g),thT=mk('text',{x:svc.x+svc.w/2,y:thY+40,class:'mtext'},svc.g);
+  const thBusy=()=>Math.round(s.thr*TH()),thFull=()=>s.thr>.97;
+  const found=k=>{if(s.found[k])return false;s.found[k]=true;renderButtons();return true};
   const FIX={jitter:'Spread starts',limit:'Rate limit',backoff:'Backoff'};
   /* particles: one dot stands for ~120 calls (~80 for customers) */
   const CH={pt:['sync','tp','req'],tpb:['tp','sync','ok'],nw:['sync','svc','req'],ret:['sync','svc','retry'],err:['svc','sync','bad'],okb:['svc','sync','ok'],
@@ -594,6 +627,8 @@ const scenes=[
    put('nw',rel-relR);put('ret',relR);
    const cu=CUST*DT;s.qc+=cu;put('cu',cu);
    const qs=sum(s.qs),q=qs+s.qc,fs=q?qs/q:0,sv=Math.min(q,c*s.h*DT),svS=sv*fs;
+   /* threads in use: the demand against what the threads can serve this step; a sick service keeps them all */
+   s.thr+=(Math.min(1,q/(c*s.h*DT))-s.thr)*.35;s.syncShare=fs;
    if(qs)s.qs=s.qs.map(v=>v*(1-svS/qs));s.qc-=sv*(1-fs);s.done+=svS;put('okb',svS);put('cuok',sv*(1-fs));put('dbq',sv);put('dbr',sv);
    /* anything that would wait longer than the 2 s timeout fails 2 s later; a failed call is tried again 1 s after that, 3 tries in all */
    const maxQ=c*s.h*TO,qs2=sum(s.qs),q2=qs2+s.qc;let es=0,ec=0;
@@ -630,24 +665,27 @@ const scenes=[
    mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.v)}`).join(' '),class:'line-off'},panel)};
   const codeLine=(y,t,cls='')=>{mk('text',{x:70,y,class:'code '+cls},panel).textContent=t};
   s.look=k=>{s.panelKind=k;const N=nf(s.N),c=cap();
-   if(k==='dash'){drawDash();
+   if(k==='dash'){found('calls');drawDash();
     if(!s.seen.has(k)&&s.peak>c){s.seen.add(k);note('•','bad','Spike at 7:00:00',`${nf(s.peak)}/s against ${c}/s`);
      a.say(`At 7:00 sharp, Inventory service gets ${Math.round(s.peak/c)} times what it can take. We only fetched ${N} items. Where is all this coming from?`)}}
    if(k==='sync'){box('Booking sync');
     row(570,'Items to fetch',N,'ok');row(625,'Partner API calls',nf(s.partner),'ok');
-    row(680,'Failed Inventory calls',nf(s.errs),s.errs?'bad':'ok');row(735,'Items fetched late',s.back?`up to ${nf(Math.min(s.N,s.back))}`:'none',s.back?'bad':'ok');
+    if(s.found.calls)row(680,'Failed Inventory calls',nf(s.errs),s.errs?'bad':'ok');
+    else{const lt=Math.min(200,Math.round((sum(s.qs)+sum(s.hold.map(h=>h.n)))/CALLS));row(680,'Listener threads busy',`${lt} of 200`,lt>=190?'bad':'ok',lt/200)}row(735,'Items fetched late',s.back?`up to ${nf(Math.min(s.N,s.back))}`:'none',s.back?'bad':'ok');
     verdict(`${N} partner calls. We have handled 30,000 before.`);
     if(!s.seen.has(k)&&s.partner){s.seen.add(k);note('✗','bad','Too many items?',`only ${N}; we handle 30,000`);
      a.say(`Only ${N} partner calls. Failed calls get 3 tries, then the item goes back on the queue. Then who is flooding Inventory service?`)}}
-   if(k==='svc'){box('Inventory service');
-    row(570,'Calls in, worst second',`${nf(s.peak)}/s`,s.peak>c?'bad':'ok',Math.min(1,s.peak/(c*20)));
-    row(625,'Capacity',`${pods()} pod${pods()>1?'s':''} · ${nf(c)}/s${pods()*500>c?', capped by Postgres':''}`,pods()*500>c?'bad':'ok');
+   if(k==='svc'){box('Inventory service');const full=thFull(),sh=Math.round((s.syncShare||0)*100);
+    row(570,'Worker threads busy',`${thBusy()} of ${TH()}`,full?'bad':'ok',s.thr);
+    row(625,'Who holds them',s.t<0?'customers only':`booking sync ${sh}% · customers ${100-sh}%`,full?'bad':'ok');
     row(680,'Database connections',s.down?'40 of 40, all stuck':'14 of 40','ok');
     row(735,'Customer bookings failing',`${Math.round(s.worstCust*100)}% at worst`,s.worstCust>.02?'bad':'ok');
-    verdict(s.peak>c?`${nf(s.peak)} calls in one second. All from our own sync.`:'Calm. Run the morning again.');
-    if(!s.seen.has(k)&&s.peak>c){s.seen.add(k);note('•','bad','Customers can’t book',`our sync sends ${nf(s.peak)}/s`);
-     a.say(`Our own sync is flooding it, and real customers can’t book. ${N} items. So how many calls?`)}}
-   if(k==='trace'){if(s.t<1){box('Trace');verdict('Nothing to trace yet. Wait for 7:00.');return}
+    if(s.found.calls)row(790,'Calls in, worst second',`${nf(s.peak)}/s of ${nf(c)}/s`,s.peak>c?'bad':'ok',Math.min(1,s.peak/(c*20)));
+    verdict(full?'No thread left. Customers wait in line, then fail.':s.t<1?'Calm before 7:00. Watch the threads at 7:00.':'Threads free. Run the morning again.');
+    if(full||s.worstCust>.02){found('threads');
+     if(!s.seen.has(k)){s.seen.add(k);note('•','bad','No threads left',`sync holds ${sh}% of them`);
+      a.say('Every Inventory thread is busy, almost all with our own booking sync. Customers can’t get one. What is the sync doing with them all?')}}}
+   if(k==='trace'){if(s.t<1){box('Trace');verdict('Nothing to trace yet. Wait for 7:00.');return}found('calls');
     box(`Trace · item 1842 · ${s.everDown?'3.4 s':'0.4 s'}`);
     const L=470,W=730,ms=s.everDown?3400:400,sc=W/ms,bar=(t,d,cl,y)=>mk('rect',{x:L+t*sc,y:y-15,width:Math.max(3,d*sc),height:16,rx:3,class:cl},panel),
      lbl=(t,y)=>{mk('text',{x:70,y,class:'pmono'},panel).textContent=t};
@@ -681,14 +719,17 @@ const scenes=[
    db.sub(s.down?'out of connections':'');db.state('hot',s.down);
    app.sub(s.down||s.sat?'bookings failing':'bookings ok');
    const lv=last&&last.t>=0?last.v:0;
-   a.stat('in','Calls into Inventory service, last second',t<1?'…':`${nf(lv)}/s of ${c}/s`,lv>c?'bad':'ok');
+   const tb=thBusy(),full=thFull();
+   thF.setAttribute('width',svc.w*Math.min(1,s.thr));thF.setAttribute('class','mfill'+(full?' bad':s.thr>.7?' warn':''));thT.textContent=`threads ${tb} of ${TH()} busy`;
+   a.stat('thr','Inventory threads busy',`${tb} of ${TH()}`,full?'bad':s.thr>.7?'warn':'ok');
    a.stat('cust','Customer bookings failing, last second',t<1?'…':`${Math.round((last?last.cf:0)*100)}%`,last&&last.cf>.02?'bad':'ok');
    a.stat('items','Items fetched',`${nf(s.fetched)} of ${N}`,s.finished!=null?'ok':'');
-   a.stat('err','Failed Inventory calls',nf(s.errs),s.errs?'warn':'ok');
-   a.stat('late','Items fetched late (failed 3 tries)',s.back?`up to ${nf(Math.min(s.N,s.back))}`:'none',s.back?'bad':'ok');
+   if(s.found.calls){a.stat('in','Calls into Inventory service, last second',t<1?'…':`${nf(lv)}/s of ${c}/s`,lv>c?'bad':'ok');
+    a.stat('err','Failed Inventory calls',nf(s.errs),s.errs?'warn':'ok');
+    a.stat('late','Items fetched late (failed 3 tries)',s.back?`up to ${nf(Math.min(s.N,s.back))}`:'none',s.back?'bad':'ok')}
    if(t<0)a.status('Partner window opens at 7:00','');
    else if(s.down)a.status('Inventory service is not responding','bad');
-   else if(s.sat)a.status('Calls are timing out','warn');
+   else if(s.sat)a.status('No Inventory threads free','warn');
    else if(s.finished!=null)a.status(`All ${N} items fetched by ${hms(s.finished)}`,'ok');
    else a.status('Fetching','ok')};
   s.run();
@@ -699,25 +740,25 @@ const scenes=[
  onSlide(k,a){a.s.slid(k)},
  frame(a){a.s.tick()}},
 
-{key:'stale-access',under:'herd',seg:'Segment 2 · A true story',tab:'Stale access',title:'Three caches, one wrong answer',
+{key:'stale-access',under:'herd',seg:'Segment 2 · A true story',tab:'Stale access',title:'One wrong answer',
  say:'At 09:02 an admin removes dealer C from a user. The user still sees dealer C. Later, dealer pages start failing, and support says “log out and log in”. What would you check first?',
- foot:'An illustration of a true story: the three caches and the missing invalidation are real; names, lifetimes and timings are the model. 1 s on screen is 20 s. Dashed boxes are caches. Red dots: a dealer page the user should not see. Amber: a failed page.',
+ foot:'An illustration of a true story: names, lifetimes and timings are the model. 1 s on screen is 20 s. Red dots: a dealer page the user should not see. Amber: a failed page.',
  groups:[
   {title:'Run it',items:[{k:'chg',key:'M',label:'Admin changes dealer C access',fn(a){a.s.change()}}]},
   {title:'Investigate',items:[
    {k:'db',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
-   {k:'usr',key:'U',label:'Check User service',fn(a){a.s.look('usr')}},
    {k:'ours',key:'S',label:'Check our service',fn(a){a.s.look('ours')}},
-   {k:'br',key:'B',label:'Check the browser',fn(a){a.s.look('br')}},
    {k:'trace',key:'T',label:'Trace a dealer C page',fn(a){a.s.look('trace')}},
-   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
+   {k:'usr',key:'U',label:'Check User service',when:staleF('usr'),fn(a){a.s.look('usr')}},
+   {k:'br',key:'B',label:'Check the browser',fn(a){a.s.look('br')}},
+   {k:'code',key:'C',label:'Read the code',when:staleF('bc'),fn(a){a.s.look('code')}}]},
   {title:'The room’s fix',items:[
-   {k:'short',key:'L',label:'Shorter TTLs everywhere (1 min)',toggle:1},
-   {k:'flush',key:'K',label:'Flush our cache by hand',toggle:1},
-   {k:'logout',key:'G',label:'Tell users to log out and in',toggle:1},
-   {k:'heal',key:'H',label:'Browser refetches access on a 403',toggle:1},
-   {k:'evt',key:'E',label:'AccessChanged event: every cache evicts',toggle:1},
-   {k:'only',key:'O',label:'Only the owner caches; others use ETags',toggle:1}]}],
+   {k:'short',key:'L',label:'Shorter TTLs everywhere (1 min)',toggle:1,when:staleF('oc')},
+   {k:'flush',key:'K',label:'Flush our cache by hand',toggle:1,when:staleF('oc')},
+   {k:'logout',key:'G',label:'Tell users to log out and in',toggle:1,when:staleF('oc')},
+   {k:'heal',key:'H',label:'Browser refetches access on a 403',toggle:1,when:staleF('bc')},
+   {k:'evt',key:'E',label:'AccessChanged event: every cache evicts',toggle:1,when:staleF('bc')},
+   {k:'only',key:'O',label:'Only the owner caches; others use ETags',toggle:1,when:staleF('bc')}]}],
  build(a){
   const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),SC=20,CHG=6000,VERDICT_AT=CHG+33000;
   const hm=x=>{x=Math.floor(x);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
@@ -728,13 +769,23 @@ const scenes=[
   a.node('usr',820,210,'User service',{w:250,sub:'another team'});
   a.node('db',1120,210,'Postgres',{kind:'db',w:200,h:130,sub:''});
   [['bc',200,'local cache'],['oc',470,'portal cache'],['uc',820,'user cache']].forEach(([k,x,l])=>a.node(k,x,390,l,{kind:'cache',w:250,h:80,sub:''}));
-  a.edge('br','ours');a.edge('ours','usr');a.edge('usr','db');a.edge('br','bc',{dashed:1});a.edge('ours','oc',{dashed:1});a.edge('usr','uc',{dashed:1});
+  a.edge('br','ours');
+  /* the room starts with the browser and our portal; every other box shows up when someone checks it */
+  const foot0=$('#foot').textContent;s.found={usr:false,db:false,uc:false,oc:false,bc:false,code:false};s.failNoted=false;
+  const hid={usr:[nodes.usr.g,a.edge('ours','usr')],db:[nodes.db.g,a.edge('usr','db')],uc:[nodes.uc.g,a.edge('usr','uc',{dashed:1})],
+   oc:[nodes.oc.g,a.edge('ours','oc',{dashed:1})],bc:[nodes.bc.g,a.edge('br','bc',{dashed:1})]};
+  for(const k in hid)hid[k].forEach(e=>e.classList.add('reveal'));
+  const layout=()=>{for(const k in hid)hid[k].forEach(e=>e.style.display=s.found[k]?'':'none');
+   $('#foot').textContent=foot0+(s.found.bc?' Dashed boxes are caches; the three caches and the missing invalidation are real.':'')};
+  const found=(...ks)=>{let n=false;ks.forEach(k=>{if(!s.found[k]){s.found[k]=true;n=true}});if(n){layout();renderButtons()}return n};
+  layout();
+  const vis=id=>id==='br'||id==='ours'||s.found[id],pop=(id,t,c)=>{if(vis(id))a.pop(id,t,c)};
   /* lifetimes, in simulated seconds: the owner's cache, ours, the browser's */
   const T=()=>o.short?{u:60,s:60,b:60}:{u:300,s:600,b:Infinity};
   const sim=()=>9*3600+(a.clock()-s.c0)/1000*SC,fresh=c=>c&&sim()<c.exp,same=(x,y)=>x.join()===y.join();
   const userGet=h=>{h.push('usr');if(fresh(s.uc)){h.push('uc');return s.uc.val}h.push('db');const n=sim();s.uc={val:[...s.db],at:n,exp:n+T().u};return s.uc.val};
   const oursGet=h=>{if(o.only)return userGet(h);if(fresh(s.oc)){h.push('oc');return s.oc.val}const v=userGet(h),n=sim();s.oc={val:v,at:n,exp:n+T().s};return v};
-  const anim=(h,cls)=>{let d=0;const go=(f,t,c='req')=>{a.send(f,t,{cls:c,r:7,dur:280,delay:d});d+=280};
+  const anim=(h,cls)=>{let d=0;const go=(f,t,c='req')=>{if(vis(f)&&vis(t))a.send(f,t,{cls:c,r:7,dur:280,delay:d});d+=280};
    if(h.includes('bc'))go('br','bc','cut');go('br','ours');if(h.includes('oc'))go('ours','oc','cut');
    if(h.includes('usr')){go('ours','usr');if(h.includes('uc'))go('usr','uc','cut');if(h.includes('db'))go('usr','db');go('usr','ours','ok')}
    go('ours','br',cls);return d};
@@ -744,9 +795,9 @@ const scenes=[
    s.bc=o.only?null:{val:['A','B','C'],at:n-1200,exp:n-1200+T().b};
    a.at(CHG,()=>{if(g===s.gen&&!s.changed)s.change()})};
   s.change=()=>{const g=s.gen,had=s.db.includes('C');s.db=had?['A','B']:['A','B','C'];s.changed=sim();s.removed=had;s.uc=null;
-   a.pop('db',had?'dealer C removed':'dealer C given back',had?'bad':'ok');a.pop('uc','cleared on change','ok');
-   if(o.evt){s.oc=null;s.bc=null;a.at(400,()=>{a.pop('oc','AccessChanged: evicted','ok');a.pop('bc','AccessChanged: evicted','ok')})}
-   if(o.flush)a.at(3000,()=>{if(g===s.gen){s.oc=null;a.pop('oc','flushed by hand','warn')}});
+   pop('db',had?'dealer C removed':'dealer C given back',had?'bad':'ok');pop('uc','cleared on change','ok');
+   if(o.evt){s.oc=null;s.bc=null;a.at(400,()=>{pop('oc','AccessChanged: evicted','ok');pop('bc','AccessChanged: evicted','ok')})}
+   if(o.flush)a.at(3000,()=>{if(g===s.gen){s.oc=null;pop('oc','flushed by hand','warn')}});
    if(o.logout)a.at(6000,()=>{if(g===s.gen){s.bc=null;a.pop('br','logged out and in','warn')}})};
   /* every 1.5 s the user opens one of their dealers, in turn */
   s.page=()=>{const h=[];let list;
@@ -758,36 +809,37 @@ const scenes=[
   a.every(1500,()=>s.page());
   const lbl=(y,t,cls='pmono')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
   s.look=k=>{s.panelKind=k;const ch=s.changed!=null;
-   if(k==='db'){box('Postgres · user 1042');row(570,'Dealer access',s.db.join(', '),'ok');row(625,'Last change',ch?`${hm(s.changed)}, dealer C ${s.removed?'removed':'given back'}`:'none yet','ok');
+   if(k==='db'){found('usr','db');box('Postgres · user 1042 · owned by User service');row(570,'Dealer access',s.db.join(', '),'ok');row(625,'Last change',ch?`${hm(s.changed)}, dealer C ${s.removed?'removed':'given back'}`:'none yet','ok');
     verdict('The database is right.');
     if(ch&&!s.seen.has(k)){s.seen.add(k);note('✗','bad','Wrong data in the database?',`it says ${s.db.join(', ')}`);a.say(`The database says ${s.db.join(', ')}. So where does the old answer come from?`)}}
-   if(k==='usr'){box('User service · another team');row(570,'Its cache for user 1042',fresh(s.uc)?s.uc.val.join(', '):'empty','ok');
+   if(k==='usr'){found('usr','db','uc');box('User service · another team');row(570,'Its cache for user 1042',fresh(s.uc)?s.uc.val.join(', '):'empty','ok');
     row(625,'When access changes','clears its own cache','ok');row(680,'Tells its callers',o.evt?'yes: AccessChanged':'no',o.evt?'ok':'bad');
     verdict(o.evt?'The owner is right, and it tells everyone.':'The owner is right. It cleared its cache and told nobody.');
     if(ch&&!s.seen.has(k)){s.seen.add(k);note('✗','bad','User service wrong?','it clears its cache on change');a.say('The owner is right: it cleared its cache. Who else is holding a copy?')}}
-   if(k==='ours'){box('Dealer portal · our service');
+   if(k==='ours'){found('oc');box('Dealer portal · our service');
     if(o.only){row(570,'Our cache','none: asks the owner with an ETag','ok');verdict('No copy to go stale.');return}
     const c=fresh(s.oc)?s.oc:null,stale=c&&!same(c.val,s.db);
     row(570,'Our cache for user 1042',c?c.val.join(', '):'empty',stale?'bad':'ok');row(625,'Cached at',c?hm(c.at):'–','ok');row(680,'Expires at',c?hm(c.exp):'–','ok');
     row(735,'Hears about changes',o.evt?'yes: AccessChanged':'no',o.evt?'ok':'bad');
     verdict(stale?`Still says ${c.val.join(', ')} until ${hm(c.exp)}. Nobody told us.`:'Our copy matches the database.');
     if(stale&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Our cache is stale',`${c.val.join(', ')} until ${hm(c.exp)}`);a.say(`We cached the answer for ${T().s/60} minutes and never heard about the change. Is ours the only copy?`)}}
-   if(k==='br'){box('Browser · localStorage');
+   if(k==='br'){found('bc');box('Browser · localStorage');
     if(o.only){row(570,'Dealer list','none: asks with an ETag','ok');verdict('No copy to go stale.');return}
     const c=fresh(s.bc)?s.bc:null,stale=c&&!same(c.val,s.db);
     row(570,'dealers',c?c.val.join(', '):'empty',stale?'bad':'ok');row(625,'Cached at',c?hm(c.at):'–','ok');row(680,'Expires',c?(c.exp===Infinity?'at logout':hm(c.exp)):'–','ok');
     verdict(stale?'The browser still lists the old dealers. “Log out and log in” clears it.':'The browser’s copy matches.');
     if(stale&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Browser cache is stale',c.exp===Infinity?`${c.val.join(', ')} until logout`:`${c.val.join(', ')} until ${hm(c.exp)}`);
      a.say('The browser keeps its own copy until logout. That is why support says “log out and log in”. How many copies of this answer exist?')}}
-   if(k==='trace'){box('Trace · GET /dealers/C/orders');
+   if(k==='trace'){found('usr','db','oc');const B=s.found.bc;box('Trace · GET /dealers/C/orders');
     const bOld=!o.only&&fresh(s.bc),oOld=!o.only&&fresh(s.oc),inB=bOld?s.bc.val.includes('C'):s.db.includes('C'),inO=oOld?s.oc.val.includes('C'):s.db.includes('C'),ok=s.db.includes('C');
-    lbl(575,`1  browser · dealer list from ${bOld?'localStorage: '+s.bc.val.join(', '):'the server'}`);
+    lbl(575,B?`1  browser · dealer list from ${bOld?'localStorage: '+s.bc.val.join(', '):'the server'}`:`1  browser · asks for dealer C${bOld?'; no request for the dealer list':''}`);
     lbl(615,`2  Dealer portal · access check from ${oOld?'its cache: '+s.oc.val.join(', '):'User service'}`);
     lbl(655,`3  User service and Postgres · ${bOld&&oOld?'never asked':'asked'}`);
     lbl(695,`4  result · ${!inB?'the page never asks for C':inO?(ok?'200, dealer C (correct)':'200, dealer C shown without access'):'403: the browser asked for a dealer it lost'}`);
-    verdict(inB&&inO&&!ok?'Two caches answered. The owner was never asked.':inB&&!inO?'The server is right now, the browser is not: errors.':'Every layer agrees.');
-    if(ch&&inB&&!ok&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','The owner is never asked',inO?'two caches answer for it':'the browser asks for a lost dealer')}}
-   if(k==='code'){box('Three caches, three teams');
+    verdict(inB&&inO&&!ok?(B?'Two caches answered. The owner was never asked.':'Our cache answered. The owner was never asked.'):inB&&!inO?(B?'The server is right now, the browser is not: errors.':'The server now says no. So why does the page still ask for C?'):'Every layer agrees.');
+    if(ch&&inB&&!ok&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','The owner is never asked',inO?(B?'two caches answer for it':'our cache answers for it'):'the page asks for a lost dealer');
+     a.say(inO?'Our portal answered from its own cache. The owner was never asked. How long does our copy live?':'The server says no, yet the page still asks for dealer C. Where does the page get its dealer list?')}}
+   if(k==='code'){found('usr','db','uc','oc','bc');s.found.code=true;box('Three caches, three teams');
     [['// User service (another team)',''],['@Cacheable("dealerAccess")'.padEnd(42)+'// 5 min, cleared on change',''],
      ['// Dealer portal (us)',''],o.only?['// no cache: If-None-Match, a 304 is cheap','ok']:[('@Cacheable("portalDealers")'.padEnd(42)+(o.evt?'// evicted on AccessChanged':'// 10 min, never told')),o.evt?'ok':'bad'],
      ['// Browser',''],o.only?['fetch(url, { cache: "no-cache" })'.padEnd(42)+'// revalidates with the ETag','ok']:["localStorage.setItem('dealers', json)".padEnd(42)+(o.evt?'// cleared on AccessChanged':'// until logout'),o.evt?'ok':'bad']]
@@ -803,20 +855,26 @@ const scenes=[
     if(o.only&&k!=='uc'){nd.sub('no copy · ETag');nd.state('hot',false);return}
     if(!fresh(c)){nd.sub('empty');nd.state('hot',false);return}
     nd.sub(`${c.val.join(', ')} · ${c.exp===Infinity?'until logout':left(c.exp-n)}`);nd.state('hot',!same(c.val,s.db))});
-   a.stat('db','Dealers in the database',s.db.join(', '),'ok');
-   const shown=!o.only&&fresh(s.bc)?s.bc.val:null;
-   a.stat('shown','Dealers the browser lists',shown?shown.join(', '):'asks the server',shown&&!same(shown,s.db)?'bad':'ok');
+   const F=s.found;
    a.stat('leak','Pages shown without access',String(s.leak),s.leak?'bad':'ok');
    a.stat('err','Dealer pages failing',String(s.err),s.err?'warn':'ok');
-   a.stat('up','Stale for up to',o.only||o.evt?'about a second':o.short?'1 min + 1 min':'10 min + until logout',o.only||o.evt?'ok':'bad');
+   if(F.db)a.stat('db','Dealers in the database',s.db.join(', '),'ok');
+   const shown=!o.only&&fresh(s.bc)?s.bc.val:null;
+   if(F.bc)a.stat('shown','Dealers the browser lists',shown?shown.join(', '):'asks the server',shown&&!same(shown,s.db)?'bad':'ok');
+   if(F.code)a.stat('up','Stale for up to',o.only||o.evt?'about a second':o.short?'1 min + 1 min':'10 min + until logout',o.only||o.evt?'ok':'bad');
+   /* the symptom changes once our copy expires: the page now asks for a dealer the server refuses */
+   if(s.err&&!s.failNoted&&!F.bc&&s.changed!=null&&s.removed){s.failNoted=true;
+    note('•','warn','Now dealer C pages fail',F.oc?'403, after our cache expired':'403s; support: log out and in');
+    a.say(F.oc?'Our cache expired and now says A, B. Yet the page still asks for dealer C, and gets a 403. Who still thinks this user has dealer C?':'Now the dealer C pages fail with a 403, and support says “log out and log in”. Why would logging out help?')}
    /* judge by how long any copy disagreed with the database, not by which pages happened to load */
    const off=c=>!o.only&&fresh(c)&&!same(c.val,s.db),oOff=off(s.oc),bOff=off(s.bc);
    if(s.changed!=null&&(oOff||bOff))s.staleFor+=(now-s.lastTick)/1000*SC;s.lastTick=now;
    if(now-s.lastLeak<2500)a.status('Showing a dealer this user lost','bad');
-   else if(now-s.lastErr<2500)a.status('Dealer pages failing: the browser asks for a dealer it lost','warn');
+   else if(now-s.lastErr<2500)a.status(F.bc?'Dealer pages failing: the browser asks for a dealer it lost':'Dealer pages failing: 403 on dealer C','warn');
    else if(s.changed==null)a.status('User has dealers A, B, C','');
-   else if(oOff)a.status('Our cache still has the old dealer list','bad');
-   else if(bOff)a.status('The browser still has the old dealer list','warn');
+   else if(oOff&&F.oc)a.status('Our cache still has the old dealer list','bad');
+   else if(bOff&&F.bc)a.status('The browser still has the old dealer list','warn');
+   else if(oOff||bOff)a.status(s.removed?'Dealer C removed, but the user still sees it':'Dealer C given back, but the user can’t see it','bad');
    else a.status(`Correct: dealers ${s.db.join(', ')}`,'ok');
    const p=s.pending;if(p&&p.gen===s.gen&&now-s.c0>=VERDICT_AT){s.pending=null;
     const right=c=>o.only||!fresh(c)||same(c.val,s.db),fine=right(s.bc)&&right(s.oc);
@@ -1438,11 +1496,13 @@ const HINTS={
   refresh:['✓','A background refresh rebuilds each key before it expires, so no user ever sees a miss.'],
   longttl:['✗','Freezes come three times less often, but each one is exactly as big: the keys still expire together.'],
   bigdb:['~','The freeze is shorter but still there, and the bill is bigger. You absorb the stampede instead of preventing it.'],
-  _dial:'More customers online means more requests miss at the same moment, so the freeze gets bigger.'},
+  _dial:'More customers online means more requests miss at the same moment, so the freeze gets bigger.',
+  _note:'The stage starts with only the Storefront API. T (trace, after a freeze) uncovers Redis and its hit rate; D uncovers Postgres with its load against capacity; C (once Redis is found) shows the key expiries. R hides them again. In one window the fix buttons appear once Redis is found; here they are always live.'},
  'herd-7am':{
   jitter:['✓','The scheduler delays each message by a random 0–5 minutes. 3,000 items × 12 calls = 36,000 calls; over 5 minutes that is 120 a second, well under capacity. Same work, no spike. Needs the other team’s change.'],
   limit:['✓','We cap our own consumer at 300 calls a second (a limiter, or fewer listener threads). The queue was already there to absorb the burst; capping the drain lets it do that job. Customers keep their share, and the sync takes about 2 minutes. Our change alone.'],
   backoff:['✗','Retries stop piling on, but the first wave at 7:00:00 still lands at once, and customers still can’t book for minutes. It helps recovery, not the cause.'],
+  _note:'The stage leads with Inventory’s thread meter; the call counts stay hidden. D (Check Inventory service, after 7:00) confirms the threads are gone and, in one window, unlocks V and T; V (dashboard) or T (trace) then reveals the calls, in the thousands. M reruns the morning and keeps what was found; R hides it again.',
   _dial:'With 200 threads, at most 2,400 calls are in flight. 4 pods (2,000 a second) absorb that, but it is 4 times the hardware for one burst a day, and more threads or a bigger batch break it again. Past 8 pods the shared Postgres caps it at 4,000 a second.',
   _more:[['~','A bulk endpoint on Inventory','One call per item instead of 12: 3,000 calls instead of 36,000. Still a spike unless the drain is capped, and it needs the Inventory team.'],
    ['✗','Fetch the partner data in bulk','Fewer calls to the partner, but the partner was never the problem. The flood is into our own Inventory service.'],
@@ -1456,6 +1516,7 @@ const HINTS={
   only:['✓','Only the owner caches. Our service and the browser revalidate with an ETag: a cheap 304 when nothing changed, the new list when it did. And fix the slow endpoint at its source.'],
   _more:[['✓','Put the dealer list in a short-lived token','A permissions version (or the list) in a token that refreshes every few minutes. A change bumps the version and every old copy stops matching.'],
    ['✗','Cache longer, it’s faster','The worst case is the sum of every cache’s lifetime. Longer TTLs make the wrong answer last longer.']],
+  _note:'The stage starts with only the browser and our portal. D (database) shows User service and Postgres; S (our service) or T (trace) shows our cache; U shows User service’s own cache; after our copy expires the pages fail with 403s, and B (browser) shows the copy that lives until logout, last. C (code) then lays out all three. R hides them again.',
   _note:'The real cause: the User service was slow and owned by another team, so each team added its own cache instead of fixing it. The caches mirror the org chart (Conway’s law). Dealer access is authorization, so stale copies are a security bug, not only a display bug.'},
  crawlers:{
   block:['✗','Blocked IPs come back on new ones within seconds: crawlers and AI agents rotate through residential IPs. Some real shoppers share those IPs and get blocked instead.'],
@@ -1566,7 +1627,8 @@ function renderButtons(){const d=scenes[cur];
   const gw=$('#groups');gw.replaceChildren();gw.hidden=!d.groups;
   (d.groups||[]).forEach(g=>{const w=document.createElement('div'),h=document.createElement('h2'),bx=document.createElement('div');
     h.textContent=g.title;bx.className='btns compact';
-    g.items.forEach(it=>{const b=document.createElement('button');b.type='button';b.id='grp-'+it.k;b.innerHTML='<span></span><kbd></kbd>';
+    const its=g.items.filter(it=>P||!it.when||it.when(api)||on[it.k]);if(!its.length)return;
+    its.forEach(it=>{const b=document.createElement('button');b.type='button';b.id='grp-'+it.k;b.innerHTML='<span></span><kbd></kbd>';
       b.firstChild.textContent=it.label;b.lastChild.textContent=it.key;if(it.toggle)b.setAttribute('aria-pressed',!!on[it.k]);
       b.onclick=()=>groupAct(it);bx.appendChild(b)});
     w.append(h,bx);gw.appendChild(w)});
