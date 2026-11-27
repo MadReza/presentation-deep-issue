@@ -1052,6 +1052,149 @@ const scenes=[
  onToggle(k,a){a.s.toggled(k)},
  frame(a){a.s.tick()}},
 
+{key:'reactive',under:'herd',seg:'Segment 2 · A true story',tab:'Reactive',title:'The 30,000 ceiling',
+ say:'A Spring MVC service handles 30,000 requests a second, and that is its ceiling: past it, every thread is busy and requests drop. Today is a sale, and traffic is heading for 40,000. What would you check first?',
+ foot:'An illustration of a true story: the 30,000 ceiling, the rewrite to Kotlin and reactive, and the bugs that followed are real. Virtual threads are today’s option (Java 21+). Numbers are the model. 2× speed. Blue dots: requests. Green: answered. Red: failed.',
+ groups:[
+  {title:'Run it',items:[{k:'run',key:'M',label:'Run the sale again',fn(a){a.s.rerun(null)}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'dump',key:'D',label:'Take a thread dump',fn(a){a.s.look('dump')}},
+   {k:'pg',key:'G',label:'Check Postgres',fn(a){a.s.look('pg')}},
+   {k:'trace',key:'T',label:'Trace one request',fn(a){a.s.look('trace')}},
+   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}},
+   {k:'team',key:'W',label:'Ask the team',fn(a){a.s.look('team')}}]},
+  {title:'The room’s fix',items:[
+   {k:'pool',key:'P',label:'A bigger thread pool',toggle:1},
+   {k:'scale',key:'S',label:'Twice the instances',toggle:1},
+   {k:'rx',key:'A',label:'Rewrite: Kotlin + reactive + R2DBC',toggle:1},
+   {k:'vt',key:'L',label:'Virtual threads (Java 21)',toggle:1},
+   {k:'hound',key:'H',label:'Fail the build on blocking calls',toggle:1},
+   {k:'one',key:'O',label:'One new thing at a time',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),DT=.1,HOLD=.05,THR=250,CPU=8000,PG=45000,VERDICT_AT=90,STALL=4;
+  const nf=n=>Math.round(n).toLocaleString('en-CA'),pc=x=>`${Math.round(x*100)}%`;
+  const hms=t=>{const x=Math.floor(9*3600+t);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
+  const clockT=a.text(560,80,'','watch');clockT.setAttribute('text-anchor','middle');
+  const users=a.node('users',150,120,'Customers',{kind:'person'}),team=a.node('team',150,320,'The team',{kind:'person'});
+  const svc=a.node('svc',560,220,'Order service',{w:330,sub:''});
+  const db=a.node('db',1010,220,'Postgres',{kind:'db',w:200,h:120,sub:''});
+  a.edge('users','svc');a.edge('svc','db');a.edge('team','svc',{dashed:1});
+  const FIX={pool:'Bigger pool',scale:'2× instances',rx:'Reactive',vt:'Virtual threads',hound:'Check',one:'Stepwise'};
+  const CH={rq:['users','svc','req',2500],dq:['svc','db','req',2500],ok:['svc','users','ok',2500],bad:['svc','users','bad',2500]};
+  const acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
+  const emit=()=>{for(const k in acc){const[f,to,cls,per]=CH[k],n=Math.min(14,Math.ceil(acc[k]/per));
+   for(let i=0;i<n;i++)a.send(f,to,{cls,r:5,spread:24,dur:480,delay:i*14});delete acc[k]}};
+  const model=()=>o.rx?'rx':o.vt?'vt':'pool';
+  const learning=()=>o.rx?(o.one?['Kotlin coroutines']:['Kotlin','Reactor','R2DBC']):[];
+  /* when a blocking call reaches the event loop: three of them, one if the team learns one thing at a time, none if the build catches them */
+  const stalls=()=>o.rx&&!o.hound?(o.one?[52]:[30,52,74]):[];
+  s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,req:0,cap:0,load:0,fail:0,stalled:false,nStall:0,bins:[],bin:{req:0,cap:0,n:0},tot:0,bad:0,stopped:false,n:0})};
+  const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;
+   const req=(t<8?22000:22000+18000*Math.min(1,(t-8)/30))*(1+.05*Math.sin(t*1.7));
+   const inst=o.scale?12:6,m=model();
+   /* a thread is held 50 ms per request, 46 of them waiting; 800 threads an instance mostly buy context switching */
+   let cap=m==='pool'?Math.min(inst*(o.pool?800:THR)/HOLD,o.pool?inst*5300:1e9):Math.min(inst*CPU,PG);
+   const st=stalls().some(x=>t>=x&&t<x+STALL);
+   if(st!==s.stalled){if(st){s.nStall++;a.pop('svc','Event loop blocked: TaxClient.fetch()','bad');a.send('svc','team',{cls:'bad',r:7,dur:600})}
+    else a.pop('svc','Restarted, recovering','warn');s.stalled=st}
+   if(st)cap*=.1;
+   const fail=req>cap?1-cap/req:0;Object.assign(s,{req,cap,fail,inst,load:Math.min(req,cap)});
+   put('rq',req);put('dq',s.load);put('ok',req*(1-fail));put('bad',req*fail);
+   const bn=s.bin;bn.req+=req;bn.cap+=cap;bn.n++;
+   if(t>=8&&t<=VERDICT_AT){s.tot+=req*DT;s.bad+=req*fail*DT}
+   if(Math.floor(t+1e-9)>Math.floor(t-DT+1e-9)){s.bins.push({t:Math.floor(t-DT+1e-9),req:bn.req/bn.n,cap:bn.cap/bn.n});s.bin={req:0,cap:0,n:0};if(s.panelKind==='dash')drawDash()}
+   const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;const f=s.bad/s.tot,L=learning().length;
+    const costly=o.scale?`${inst} instances: 2× cost`:L>1?`team learns ${L} at once`:null;
+    const[mk_,tone]=f<.01?(costly?['~','warn']:['✓','ok']):f<.06?['~','warn']:['✗','bad'];
+    const sn=s.nStall?`${s.nStall} stall${s.nStall>1?'s':''}`:null;
+    note(mk_,tone,p.l,`${pc(f)} failed · `+((f>=.01&&sn)||costly||sn||`capacity ${nf(cap/(st?.1:1))}/s`))}
+   if(t>VERDICT_AT+40)s.stopped=true;
+   if(++s.n%4===0)emit()};
+  a.every(50,step);
+  const drawDash=()=>{box('Dashboard · requests a second');
+   const X0=170,X1=1200,Y0=840,Y1=560,T1=Math.max(100,s.t),toX=t=>X0+t/T1*(X1-X0),top=60000,toY=v=>Y0-Math.min(v,top)/top*(Y0-Y1);
+   [0,30000,60000].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=nf(v)});
+   if(s.bins.length){mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.cap)}`).join(' '),class:'cap',fill:'none'},panel);
+    const lb=s.bins[s.bins.length-1];mk('text',{x:X1,y:toY(lb.cap)-10,class:'axis'},panel).textContent=`capacity ${nf(lb.cap)}/s`}
+   [0,30,60,90].forEach(t=>{if(t<=T1)mk('text',{x:toX(t)+28,y:Y0+28,class:'axis'},panel).textContent=hms(t).slice(0,5)});
+   mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.req)}`).join(' '),class:'line-off'},panel)};
+  const lbl=(y,t,cls='pmono')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
+  const bar=(y,ms,cls)=>mk('rect',{x:820,y:y-15,width:Math.max(3,ms/30*360),height:16,rx:3,class:cls},panel);
+  s.look=k=>{s.panelKind=k;const m=model();
+   if(k==='dash'){drawDash();
+    if(!s.seen.has(k)&&s.fail>0&&!s.stalled){s.seen.add(k);note('•','bad','A hard ceiling at 30,000',`${nf(s.req)}/s asked, ${nf(s.cap)}/s served`);
+     a.say('Every request above 30,000 fails, and CPU sits at 35%. What is actually full?')}}
+   if(k==='dump'){box(`Thread dump · one of ${s.inst} instances`);
+    if(m==='pool'){const n=o.pool?800:THR,busy=Math.min(n,Math.round(s.req/s.inst*HOLD));
+     row(570,'Request threads busy',`${nf(busy)} of ${nf(n)}`,busy>=n?'bad':'ok',busy/n);
+     row(625,'Waiting on Postgres or the tax service',pc(.92),'bad');row(680,'Running Java code',pc(.08),'ok');
+     row(735,'Memory for thread stacks',o.pool?'800 MB':'250 MB',o.pool?'warn':'ok');
+     verdict('The threads aren’t working, they’re waiting: 46 of every 50 ms.');
+     if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Threads wait, they don’t work','92% of busy threads wait on I/O');
+      a.say('The pool is full of threads doing nothing but wait. More threads, or stop holding one while waiting?')}}
+    else if(m==='vt'){row(570,'Carrier threads','8, one per core','ok');row(625,'Virtual threads waiting',nf(s.load/s.inst*HOLD),'ok');
+     row(680,'Cost of a waiting request','a few KB, no thread held','ok');verdict('Same blocking code. A waiting request parks instead of holding a thread.')}
+    else{row(570,'Event-loop threads','8, one per core','ok');
+     lbl(640,s.stalled?'"reactor-http-nio-3"  BLOCKED  at TaxClient.fetch(TaxClient.kt:41)':'"reactor-http-nio-3"  RUNNABLE  at OrderHandler.order',s.stalled?'logq bad':'logq');
+     lbl(680,'"reactor-http-nio-4"  RUNNABLE  at ReactorNetty.onInboundNext','logq');
+     verdict(s.stalled?'One blocking call holds an event loop: every request on it waits.':'Eight threads serve everything, as long as none of them blocks.');
+     if(s.stalled&&!s.seen.has('stall')){s.seen.add('stall');note('•','bad','Blocking call on the loop','one stuck thread, thousands wait');
+      a.say('With a thread per request, one slow call costs one thread. On an event loop it freezes everything on that loop.')}}}
+   if(k==='pg'){box('Postgres');
+    row(570,'Queries a second',nf(s.load),'ok',Math.min(1,s.load/PG));row(625,'What it can do',`about ${nf(PG)}/s`,'warn');
+    row(680,'Connections',`${s.inst} pools × 50 = ${s.inst*50} of 600`,s.inst>6?'warn':'ok');
+    verdict('The next ceiling. A new framework won’t raise it.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Postgres is the next ceiling',`~${nf(PG)}/s, whatever the threads do`);
+     a.say('Past the threads, Postgres tops out near 45,000 queries a second. The rewrite can only win the gap between 30 and 45.')}}
+   if(k==='trace'){box('Trace · GET /orders/8841');
+    const L=[['Parse and auth (CPU)',2,'tb-app'],['Postgres query (waiting)',30,'tb-db'],['Tax service call (waiting)',16,'tb-db'],['Build the JSON (CPU)',2,'tb-app']];
+    L.forEach(([t,ms,c],i)=>{lbl(575+i*44,`${t.padEnd(30)}${String(ms).padStart(4)} ms`);bar(575+i*44-1,ms,c)});
+    verdict('50 ms holding a thread for 4 ms of work.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','4 ms of work in 50 ms','the rest is waiting on I/O');
+     a.say('A request needs 4 ms of CPU and holds its thread for 50. That is the whole ceiling.')}}
+   if(k==='code'){box(o.rx?'OrderHandler.kt':'OrderController.java');
+    const L=o.rx?(o.one?[['suspend fun order(id: Long): Order {',''],['  val o = withContext(Dispatchers.IO) { repo.findById(id) }'.padEnd(62)+'// JDBC, off the loop','ok'],
+      o.hound?['  return o.copy(tax = taxClient.fetchAsync(o))'.padEnd(62)+'// the check made it async','ok']:['  return o.copy(tax = taxClient.fetch(o))'.padEnd(62)+'// still blocks','bad'],['}','']]
+     :[['fun order(id: Long): Mono<Order> =',''],['  repo.findById(id)'.padEnd(52)+'// R2DBC',''],
+      o.hound?['    .flatMap { taxClient.fetchAsync(it) }'.padEnd(52)+'// BlockHound failed the build','ok']:['    .map { it.copy(tax = taxClient.fetch(it)) }'.padEnd(52)+'// blocks the event loop','bad']])
+     :[o.vt?['# spring.threads.virtual.enabled=true'.padEnd(52)+'// the only change','ok']:o.pool?['# server.tomcat.threads.max=800','warn']:['# server.tomcat.threads.max=250',''],
+      ['@GetMapping("/orders/{id}")',''],['Order order(@PathVariable long id) {',''],['  Order o = repo.findById(id);'.padEnd(52)+'// waits 30 ms',''],
+      ['  o.setTax(taxClient.fetch(o));'.padEnd(52)+'// waits 16 ms',''],['  return o;',''],['}','']];
+    L.forEach(([t,c],i)=>{mk('text',{x:70,y:560+i*38,class:'code '+c},panel).textContent=t});
+    verdict(o.rx?'Reactive only works if nothing on the loop ever blocks.':o.vt?'Same code the team already knows.':'Plain blocking code: easy to read, one thread per request.');
+    if(o.rx&&!o.hound&&!s.seen.has('code-rx')){s.seen.add('code-rx');note('•','bad','Blocking call in a lambda','it compiles, and it passes review')}}
+   if(k==='team'){box('The team');const L=learning();
+    row(570,'Knows today','Java, Spring MVC, JDBC','ok');
+    row(625,'Learning now',L.length?L.join(', '):'nothing new',L.length>1?'bad':L.length?'warn':'ok');
+    row(680,'Incidents this hour',String(s.nStall),s.nStall?'bad':'ok');
+    row(735,'Time to review a PR',L.length>1?'4 days':L.length?'2 days':'1 day',L.length>1?'bad':'ok');
+    verdict(L.length>1?'Three new things at once: every bug is in the part nobody knows yet.':L.length?'One new thing: slower for a while, then normal.':'No new paradigm to learn.');
+    if(L.length>1&&!s.seen.has(k)){s.seen.add(k);note('•','bad','The team is a bottleneck too','3 new things to learn at once');
+     a.say('The service got faster. The team got slower, and every new bug lived in the part they were still learning.')}}};
+  const label=()=>Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]).join(' + ');
+  s.rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same sale, with the fix. Watch it pass 30,000.')};
+  s.toggled=k=>s.rerun(o[k]?label():null);
+  s.tick=()=>{const t=s.t,L=learning(),m=model();clockT.textContent=hms(t);
+   svc.sub(`${{pool:o.pool?'800 threads':'250 threads',vt:'virtual threads',rx:'event loop'}[m]} · ${nf(s.load)}/s`);svc.state('hot',s.fail>0);
+   db.sub(`${nf(s.load)} queries/s`);users.sub(`${nf(s.req)}/s`);team.sub(L.length?`learning ${L.length}`:'knows the stack');team.state('hot',L.length>1);
+   a.stat('in','Requests a second',`${nf(s.req)}/s`,'');
+   a.stat('cap','Capacity',`${nf(s.cap)}/s`,s.fail?'bad':'ok');
+   a.stat('fail','Requests failing',pc(s.fail),s.fail>.01?'bad':'ok');
+   a.stat('inst','Instances',String(s.inst||6),o.scale?'warn':'');
+   a.stat('learn','New things the team is learning',String(L.length),L.length>1?'bad':L.length?'warn':'ok');
+   if(t<8)a.status('A normal morning','');
+   else if(s.stalled)a.status('Event loop blocked: every request on it waits','bad');
+   else if(s.fail)a.status('Above capacity: requests time out','bad');
+   else if(L.length>1)a.status('Holding, while the team learns three things at once','warn');
+   else a.status('Keeping up','ok')};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
+
 {key:'fan-out',seg:'Segment 3',tab:'Fan-out',title:'The page nobody owns',
  say:'Customers say the order page is slow. It renders 100 sections, each from one of 12 services, and every team says their service is fine. Who is right?',
  foot:'Simulated. 12 services, each fast 99% of the time (about 100 ms) and slow 1% of the time (2.6 s). Red dots are slow calls.',
@@ -1534,6 +1677,17 @@ const HINTS={
    ['✓','One URL per filter','Sort the parameters and round prices into bands, so equivalent filter URLs share one CDN entry.'],
    ['~','“First 10 buyers” stays live','A live offer can’t be prebuilt. Show its count from a small live endpoint; claiming it is a real action, and that is where a CAPTCHA and rate limits work.']],
   _note:'Proposed, never shipped. The shift is from work on read to work on change: prices change a few times a day, pages are read millions of times. An OEM rebate that touches 3,000 stores must rebuild in batches, or it becomes its own spike (see Event storm).'},
+ reactive:{
+  pool:['✗','Each thread costs about 1 MB of stack and CPU time to switch between. A few more help; 800 an instance mostly buy context switching.'],
+  scale:['~','Twice the instances, twice the threads: it holds. The goal was to cut cost, and this doubles it. Postgres connections double too.'],
+  rx:['✗','The ceiling moves to the CPU and Postgres. Then a blocking call slips onto the event loop and every request on it stalls: one mistake now freezes thousands of requests, not one thread.'],
+  vt:['✓','Java 21 virtual threads: a waiting request parks instead of holding a thread. Same Spring, same blocking code, one setting. Before JDK 24, a blocking call inside synchronized still pins a thread.'],
+  hound:['~','With the rewrite: BlockHound fails the build when something blocks the event loop. The stalls stop, but the team still learns Kotlin, Reactor and R2DBC at once.'],
+  one:['~','With the rewrite: coroutines first, JDBC kept off the loop, R2DBC later. Fewer mistakes at a time. With the blocking-call check too, it holds.'],
+  _more:[['✓','Measure before you rewrite','A thread dump shows threads waiting, not working: that points at I/O, the pool and Postgres before the framework.'],
+   ['✓','Spend one innovation token','Choose Boring Technology (Dan McKinley): a new language, paradigm or driver each costs a token. Spend one per project.'],
+   ['~','AI as tutor and reviewer','It lowers the learning curve and can flag blocking calls in review. It doesn’t carry the pager at 3 a.m.']],
+  _note:'The team is part of the system. The rewrite removed the thread ceiling and moved the limit to how much the team could learn at once. Today, virtual threads give most of the gain without a new paradigm.'},
  'fan-out':{
   bigger:['✗','The slowness is the 1% tail, not CPU. Bigger servers don’t change 1 − 0.99ⁿ.'],
   timeout:['~','About 63% of pages show up missing a section. Fine for optional sections (Ratings, Maps), broken for Cart or Payments.'],
