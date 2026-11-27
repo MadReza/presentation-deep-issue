@@ -1002,13 +1002,14 @@ const scenes=[
   const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),DT=.1,POD=300,HUM=150,VERDICT_AT=90,MAXP=20;
   const nf=n=>Math.round(n).toLocaleString('en-CA'),pc=x=>`${Math.round(x*100)}%`;
   const hms=t=>{const x=Math.floor(14*3600+t);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
-  const clockT=a.text(790,80,'','watch');clockT.setAttribute('text-anchor','middle');
+  const clockT=a.text(870,80,'','watch');clockT.setAttribute('text-anchor','middle');
   const bots=a.node('bots',150,110,'Crawlers',{kind:'person'}),users=a.node('users',150,320,'Shoppers',{kind:'person'});
-  const site=a.node('site',450,220,'Dealer sites',{w:250,sub:''});
-  const price=a.node('price',790,220,'Pricing service',{w:290,sub:''});
-  const db=a.node('db',1110,130,'Postgres',{kind:'db',w:200,h:120,sub:'cars + deals'});
-  const es=a.node('es',1110,350,'Search nodes',{w:220,h:96,sub:'one per store'});
-  a.edge('bots','site');a.edge('users','site');a.edge('site','price');a.edge('price','db');const esE=a.edge('site','es',{dashed:1});
+  const cdn=a.node('cdn',340,220,'CDN',{w:172,sub:'prebuilt prices'});
+  const site=a.node('site',580,220,'Dealer sites',{w:230,sub:''});
+  const price=a.node('price',880,220,'Pricing service',{w:270,sub:''});
+  const db=a.node('db',1130,120,'Postgres',{kind:'db',w:200,h:120,sub:'cars + deals'});
+  const es=a.node('es',580,390,'Search nodes',{w:220,h:96,sub:'one per store'});
+  const viaE=[a.edge('bots','site'),a.edge('users','site')],cdnE=[a.edge('bots','cdn'),a.edge('users','cdn'),a.edge('cdn','site')];a.edge('site','price');a.edge('price','db');const esE=a.edge('site','es',{dashed:1});
   const FIX={block:'Block IPs',pods:'Autoscale',bigc:'Bigger cache',cdn:'CDN',es:'Search node per store',json:'Browser filters'};
   /* crawler waves: start, end and peak requests a second, repeating every 130 s */
   const WAVES=[[6,26,4200],[34,54,6000],[60,78,3600],[84,104,5400],[110,128,4800]];
@@ -1018,7 +1019,8 @@ const scenes=[
    hok:['site','users','ok',12],hbad:['site','users','bad',12],bok:['site','bots','ok',300],bbad:['site','bots','bad',300],reb:['price','site','ok',10]};
   const acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
   const emit=()=>{for(const k in acc){const[f,to,cls,per]=CH[k],n=Math.min(14,Math.ceil(acc[k]/per));
-   for(let i=0;i<n;i++)a.send(f,to,{cls,r:5,spread:24,dur:480,delay:i*14});delete acc[k]}};
+   const sw=x=>o.cdn&&x==='site'&&!['miss','esq','reb'].includes(k)?'cdn':x;
+   for(let i=0;i<n;i++)a.send(sw(f),sw(to),{cls,r:5,spread:24,dur:480,delay:i*14});delete acc[k]}};
   s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,pods:2,pend:[],calm:0,blk:false,b:0,h:HUM,load:0,fail:0,hf:0,
    bins:[],bin:{load:0,in:0,hf:0,h:0,n:0},hTot:0,hFail:0,peak:0,maxPods:2,stopped:false,n:0,oem:false})};
   const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;
@@ -1117,7 +1119,8 @@ const scenes=[
   s.toggled=k=>s.rerun(o[k]?label():null);
   s.tick=()=>{const t=s.t,cap=s.pods*POD;clockT.textContent=hms(t);
    es.g.style.opacity=o.es?1:.25;esE.style.opacity=o.es?1:.25;
-   site.sub(o.cdn?'CDN · prebuilt prices':'10,000 stores');
+   cdn.g.style.opacity=o.cdn?1:0;cdnE.forEach(e=>e.style.opacity=o.cdn?1:0);viaE.forEach(e=>e.style.opacity=o.cdn?0:1);
+   site.sub('10,000 stores');
    price.sub(`${nf(s.load)}/s of ${nf(cap)}/s`);price.state('hot',s.fail>0);
    bots.sub(t<6?'not yet':`${nf(s.b)}/s`);users.sub(`${nf(s.h)}/s`);
    a.stat('in','Requests to the stores',`${nf(s.b+s.h)}/s`,'');
