@@ -1277,29 +1277,72 @@ const scenes=[
 {key:'dual-write',seg:'Segment 5',tab:'Dual write',title:'Dual write',
  say:'Save the order, then publish the event. If the process dies between the two lines, Inventory never hears about the order.',
  foot:'Crash rate exaggerated to 30% so you can see it happen.',
- toggles:[{k:'outbox',label:'Transactional outbox',rebuild:1}],
+ groups:[{title:'The room’s fix',items:[
+  {k:'pubfirst',key:'P',label:'Publish first, then save',toggle:1},
+  {k:'xa',key:'T',label:'Distributed transaction (XA / 2PC)',toggle:1},
+  {k:'retry',key:'E',label:'Retry the publish',toggle:1},
+  {k:'outbox',key:'O',label:'Transactional outbox',toggle:1},
+  {k:'cdc',key:'C',label:'Change data capture (Debezium)',toggle:1}]}],
  build(a){
-  const s=a.s,ob=a.on.outbox;s.n=0;s.saved=0;s.known=0;s.lost=0;s.pending=[];
-  a.node('app',250,450,'Orders service',{sub:ob?'one transaction':'save, then publish'});
-  a.node('db',800,230,'Postgres',{kind:'db',sub:ob?'orders + outbox':'orders'});
-  a.node('kafka',800,680,'Kafka',{sub:'OrderPlaced'});
+  const s=a.s,o=a.on,mode=['pubfirst','xa','retry','outbox','cdc'].find(k=>o[k])||'',ob=mode==='outbox',cdc=mode==='cdc';
+  Object.assign(s,{n:0,saved:0,known:0,lost:0,ghost:0,rolled:0,rescued:0,pending:[],down:0,ghosts:new Set()});
+  const SAY={pubfirst:'Publish the event, then save the order. If the process dies between the two lines, Inventory reserves stock for an order that was never saved.',
+   xa:'Commit the order and the event in one distributed transaction. Kafka can’t join an XA transaction with Postgres, so every order rolls back. If it could, orders would still stop whenever either system is down.',
+   retry:'Save the order, then publish, retrying when Kafka times out. A retry rescues a failed publish, but only while the process is alive. A crash between the two lines still loses the order.',
+   outbox:'Save the order and its event in one transaction. A relay publishes from the outbox table. A crash can delay an event, never lose it.',
+   cdc:'Save only the order. Debezium reads Postgres’s write-ahead log and publishes each committed order. If Debezium crashes, it resumes where it stopped: delayed, never lost.'};
+  if(mode)a.say(SAY[mode]);
+  const SUB={pubfirst:'publish, then save',xa:'XA coordinator',retry:'save, then publish (retry)',outbox:'one transaction',cdc:'save only'};
+  a.node('app',250,450,'Orders service',{sub:SUB[mode]||'save, then publish'});
+  a.node('db',800,230,'Postgres',{kind:'db',sub:ob?'orders + outbox':cdc?'orders + write-ahead log':'orders'});
+  a.node('kafka',800,680,'Kafka',{sub:mode==='xa'?'no XA support':'OrderPlaced'});
   a.node('inv',1340,680,'Inventory');
   a.edge('app','db');a.edge('kafka','inv');
-  if(ob){a.node('relay',1340,230,'Outbox relay',{sub:'polls every second'});a.edge('db','relay');a.edge('relay','kafka')}
-  else a.edge('app','kafka');
-  const upd=()=>{a.stat('saved','Orders saved in Postgres',s.saved);a.stat('known','Orders Inventory knows about',s.known,s.known<s.saved-2?'warn':'ok');
-   if(ob)a.stat('pend','Waiting in the outbox',s.pending.length);else a.stat('lost','Orders lost for good',s.lost,s.lost?'bad':'ok');
-   a.status(ob?'Every committed order gets published':s.lost?'Postgres and Inventory disagree':'So far, so good',ob?'ok':s.lost?'bad':'')};
+  if(ob||cdc){a.node('relay',1340,230,ob?'Outbox relay':'Debezium',{sub:ob?'polls every second':'tails the log'});a.edge('db','relay');a.edge('relay','kafka')}
+  else a.edge('app','kafka',{dashed:mode==='xa'});
+  const upd=()=>{a.stat('saved','Orders saved in Postgres',s.saved);
+   a.stat('known','Orders Inventory knows about',s.known,mode==='pubfirst'?(s.ghost?'bad':'ok'):s.known<s.saved-2?'warn':'ok');
+   if(mode==='pubfirst')a.stat('ghost','Ghost orders: stock reserved, order never saved',s.ghost,s.ghost?'bad':'ok');
+   else if(mode==='xa'){a.stat('rolled','Orders rolled back: Kafka can’t join',s.rolled,s.rolled?'bad':'ok');a.stat('avail','Takes orders only while','Postgres and Kafka are both up','warn')}
+   else if(ob)a.stat('pend','Waiting in the outbox',s.pending.length);
+   else if(cdc)a.stat('pend','Waiting in the log',s.pending.length,s.down>a.clock()?'warn':'');
+   else{if(mode==='retry')a.stat('rescued','Publishes rescued by a retry',s.rescued,'ok');a.stat('lost','Orders lost for good',s.lost,s.lost?'bad':'ok')}
+   const st={'':s.lost?['Postgres and Inventory disagree','bad']:['So far, so good',''],
+    pubfirst:s.ghost?['Inventory reserves stock for orders that don’t exist','bad']:['So far, so good',''],
+    xa:s.rolled?['Kafka can’t join the transaction. No order commits.','bad']:['Starting a distributed transaction…',''],
+    retry:s.lost?['A crashed process can’t retry. Orders are lost.','bad']:['So far, so good',''],
+    outbox:['Every committed order gets published','ok'],
+    cdc:s.down>a.clock()?['Debezium is restarting. Events wait in the log.','warn']:['Every committed order gets published','ok']}[mode];
+   a.status(st[0],st[1])};
   const deliver=(from,delay=0)=>a.send(from,'kafka',{cls:'evt',delay,dur:600,cb:()=>a.send('kafka','inv',{cls:'evt',dur:600,cb:()=>{s.known++;upd()}})});
+  /* retry mode: some publishes time out once, and the retry gets through */
+  const publish=(id,tries=1)=>a.send('app','kafka',{cls:tries>1?'retry':'evt',dur:600,cb:()=>{
+   if(tries===1&&Math.random()<.35){a.pop('kafka','publish timed out','warn');a.at(500,()=>publish(id,2));return}
+   if(tries>1){s.rescued++;a.pop('kafka',`order #${id}: the retry worked`,'ok');upd()}
+   a.send('kafka','inv',{cls:'evt',dur:600,cb:()=>{s.known++;upd()}})}});
+  const crashed=()=>{if(Math.random()>=.3)return false;nodes.app.flash('crash');a.pop('app','process crashed','bad');return true};
   const order=()=>{const id=++s.n;
-   a.send('app','db',{dur:550,cb:()=>{s.saved++;if(ob)s.pending.push(id);a.pop('db',`order #${id} committed`,'ok');upd();
+   if(mode==='pubfirst')return a.send('app','kafka',{cls:'evt',dur:600,cb:()=>{
+    a.send('kafka','inv',{cls:'evt',dur:600,cb:()=>{s.known++;if(s.ghosts.has(id)){s.ghost++;a.pop('inv',`stock reserved for ghost #${id}`,'bad')}upd()}});
+    a.send('kafka','app',{cls:'ok',dur:450,cb:()=>{if(crashed()){s.ghosts.add(id);return}
+     a.send('app','db',{dur:550,cb:()=>{s.saved++;a.pop('db',`order #${id} committed`,'ok');upd()}})}})}});
+   if(mode==='xa')return a.send('app','db',{dur:500,cb:()=>{a.pop('db',`#${id} prepared, rows locked`,'warn');
+    a.send('db','app',{cls:'ok',dur:400,cb:()=>a.send('app','kafka',{dur:500,cb:()=>{nodes.kafka.flash('crash');a.pop('kafka','can’t join an XA transaction','bad');
+     a.send('kafka','app',{cls:'bad',dur:400,cb:()=>a.send('app','db',{cls:'cut',dur:450,cb:()=>{s.rolled++;a.pop('db',`#${id} rolled back`,'bad');upd()}})})}})})}});
+   a.send('app','db',{dur:550,cb:()=>{s.saved++;if(ob||cdc)s.pending.push(id);a.pop('db',`order #${id} committed`,'ok');upd();
     a.send('db','app',{cls:'ok',dur:450,cb:()=>{
-     if(Math.random()<.3){nodes.app.flash('crash');a.pop('app','process crashed','bad');if(!ob){s.lost++;upd()}return}
-     if(!ob)deliver('app')}})}})};
+     if(crashed()){if(!ob&&!cdc){s.lost++;upd()}return}
+     if(mode==='retry')publish(id);else if(!ob&&!cdc)deliver('app')}})}})};
   if(ob)a.every(1200,()=>{if(!s.pending.length)return;const batch=s.pending.splice(0);
    a.send('relay','db',{cls:'cut',r:6,dur:350,cb:()=>a.send('db','relay',{cls:'evt',r:6,dur:350,cb:()=>{upd();batch.forEach((id,k)=>deliver('relay',k*150))}})})});
-  a.every(2200,order);order();upd();
- }},
+  if(cdc){a.every(300,()=>{if(s.down>a.clock()||!s.pending.length)return;const batch=s.pending.splice(0);
+    a.send('db','relay',{cls:'evt',r:6,dur:350,cb:()=>{upd();batch.forEach((id,k)=>deliver('relay',k*150))}})});
+   const fall=()=>{s.down=a.clock()+4500;nodes.relay.flash('crash');a.pop('relay','Debezium crashed','bad');nodes.relay.sub('restarting…');upd();
+    a.at(4500,()=>{nodes.relay.sub('tails the log');a.pop('relay','back: resumes from its log position','ok');upd()})};
+   a.at(5000,()=>{fall();a.every(14000,fall)})}
+  a.every(mode==='xa'?2600:2200,order);order();upd();
+ },
+ onToggle(k,a){if(a.on[k])this.groups[0].items.forEach(it=>{if(it.k!==k)a.on[it.k]=false});load(cur,true)}},
 
 {key:'duplicates',seg:'Segment 6',tab:'Duplicates',title:'Duplicates and poison messages',
  say:'The relay sends an event, then crashes before marking it sent. On restart it sends it again. Payments charges the card twice.',
@@ -1444,11 +1487,11 @@ const HINTS={
   one:['✓','Retry only at the edge: at most 4 requests per click instead of 4 × 4 × 4 = 64.'],
   breaker:['✓','After 5 failures in 2 s, Orders stops calling Payments for 5 s and fails fast. Then one test request goes through: if it works the circuit closes, if not it stays open 5 s more. That gives Payments room to recover.']},
  'dual-write':{
+  pubfirst:['✗','A crash after the publish leaves an event for an order that never existed. Inventory reserves stock for a ghost.'],
+  xa:['✗','Kafka doesn’t take part in an XA transaction with Postgres, and two-phase commit couples both systems’ availability.'],
+  retry:['~','Only works if the process survives. The crash is exactly when it doesn’t.'],
   outbox:['✓','The order and its event are saved in one transaction, and a relay publishes from the table. A crash can delay an event, never lose it.'],
-  _more:[['✗','Publish first, then save','A crash after the publish leaves an event for an order that never existed. Inventory reserves stock for a ghost.'],
-   ['✗','A distributed transaction (XA, two-phase commit)','Kafka doesn’t take part in an XA transaction with Postgres, and two-phase commit couples both systems’ availability.'],
-   ['~','Retry the publish','Only works if the process survives. The crash is exactly when it doesn’t.'],
-   ['✓','Change data capture (Debezium)','Read the database’s log and publish from it. The same idea as the outbox relay, without the polling.']]},
+  cdc:['✓','Read the database’s log and publish from it. The same idea as the outbox relay, without the polling.']},
  duplicates:{
   idem:['✓','Payments records the IDs it has processed and skips a resend. At-least-once delivery plus an idempotent consumer: each order is charged once. Record the key in the same transaction as the effect, or pass it to the payment provider as an Idempotency-Key.'],
   dlq:['✓','After 3 failed tries the poison message is moved aside, and the queue keeps flowing.']},
