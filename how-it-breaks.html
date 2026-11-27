@@ -276,7 +276,7 @@ body.presenter .side{position:sticky;top:12px;max-height:calc(100vh - 24px);over
     <div id="groups"></div>
     <dl id="stats"></dl>
     <p class="note-line" id="foot"></p>
-    <p class="keys">← → scene · ↓ ↑ story · 1–7 jump · 0 / 9 who am I · X real outages · Space pause · R restart · F full screen</p>
+    <p class="keys">← → scene · ↓ ↑ story · 1–9 jump · 0 / 9 who am I · X real outages · Space pause · R restart · F full screen</p>
   </aside>
 </main>
 
@@ -2008,34 +2008,365 @@ const scenes=[
  onToggle(k,a){a.s.toggled(k)},
  frame(a){a.s.tick()}},
 
-{key:'metastable',seg:'Finale',tab:'Metastable',title:'Metastable failure',
- say:'A 3-second spike pushes the system over capacity. The spike ends. The system stays down, because retries keep the load above capacity.',
- foot:'Load is normalized: capacity = 100. Under overload, half the capacity is wasted on requests that time out.',
- toggles:[{k:'noretry',label:'Turn retries off'}],
- actions:[{k:'spike',label:'Traffic spike (3 s)',fn(a){a.s.spikeUntil=a.clock()+3000}},{k:'shed',label:'Shed load (3 s)',fn(a){a.s.shedUntil=a.clock()+3000}}],
+{key:'fb-vanish',seg:'Segment 7 · A true story',tab:'Facebook',title:'Facebook disappears',
+ say:'October 4, 2021. Facebook, Instagram and WhatsApp stop loading, everywhere in the world at once. DNS lookups for facebook.com fail. What would you check first?',
+ foot:'An illustration of a true story: Facebook, October 4, 2021. The command, the audit bug, the withdrawn DNS routes, the access that was down and the careful restart are real. Times are UTC from Cloudflare’s view: trouble at 15:40, facebook.com back at 21:20; the steps in between are the model. 1 s on screen is 4 minutes. Blue: lookups and pages. Amber: retries. Green: answered. Red: failed.',
+ groups:[
+  {title:'Run it',items:[{k:'run',key:'M',label:'Run the outage again',fn(a){a.s.rerun(null)}}]},
+  {title:'Investigate',items:[
+   {k:'dig',key:'L',label:'Look up facebook.com',fn(a){a.s.look('dig')}},
+   {k:'bgp',key:'B',label:'Check the BGP routes',fn(a){a.s.look('bgp')}},
+   {k:'dns',key:'D',label:'Check a DNS server',when:a=>!!(a.s.found&&(a.s.found.res||a.s.found.bgp)),fn(a){a.s.look('dns')}},
+   {k:'bb',key:'K',label:'Check the backbone',when:a=>!!(a.s.found&&a.s.found.dns),fn(a){a.s.look('bb')}},
+   {k:'chg',key:'C',label:'What changed?',when:a=>!!(a.s.found&&a.s.found.bb),fn(a){a.s.look('chg')}},
+   {k:'acc',key:'T',label:'Connect to the routers',when:a=>!!(a.s.found&&a.s.found.bb),fn(a){a.s.look('acc')}},
+   {k:'site',key:'G',label:'Go on site',when:a=>!!(a.s.found&&a.s.found.acc),fn(a){a.s.look('site')}},
+   {k:'pw',key:'P',label:'Check the power',when:a=>!!(a.s.found&&a.s.found.site),fn(a){a.s.look('pw')}}]},
+  {title:'The room’s fix',items:[
+   {k:'restart',key:'S',label:'Restart the DNS servers',toggle:1,when:a=>!!(a.s.found&&a.s.found.dns)},
+   {k:'more',key:'A',label:'Add more DNS servers',toggle:1,when:a=>!!(a.s.found&&a.s.found.dns)},
+   {k:'guard',key:'H',label:'DNS stays up if every site fails',toggle:1,when:a=>!!(a.s.found&&a.s.found.dns)},
+   {k:'undo',key:'U',label:'Undo the command remotely',toggle:1,when:a=>!!(a.s.found&&a.s.found.chg)},
+   {k:'audit',key:'I',label:'Fix the audit tool',toggle:1,when:a=>!!(a.s.found&&a.s.found.chg)},
+   {k:'oob',key:'O',label:'Out-of-band access off the backbone',toggle:1,when:a=>!!(a.s.found&&a.s.found.acc)},
+   {k:'all',key:'W',label:'Turn everything on at once',toggle:1,when:a=>!!(a.s.found&&a.s.found.pw)}]}],
  build(a){
-  const s=a.s,X0=170,X1=1480,Y0=760,Y1=150,MAX=200,N=150;s.R=0;s.spikeUntil=0;s.shedUntil=0;s.h=[];a.at(10000,()=>{s.spikeUntil=a.clock()+3000});
-  const toY=v=>Y0-Math.min(v,MAX)/MAX*(Y0-Y1),toX=i=>X0+i*(X1-X0)/(N-1);
-  [0,50,100,150,200].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},layers.edges);const t=mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},layers.edges);t.textContent=v});
-  mk('line',{x1:X0,x2:X1,y1:toY(100),y2:toY(100),class:'cap'},layers.edges);
-  a.text(X1,toY(100)-14,'capacity','note').setAttribute('text-anchor','end');
-  a.text(X0,110,'Requests per second, last 30 seconds','note l');
-  const sp=mk('path',{class:'spike'},layers.edges);
-  const off=mk('polyline',{class:'line-off'},layers.parts),good=mk('polyline',{class:'line-good'},layers.parts);
-  const lg=(x,cls,txt)=>{mk('line',{x1:x,x2:x+40,y1:830,y2:830,class:cls},layers.fx);a.text(x+52,837,txt,'note l')};
-  lg(X0,'line-off','load offered (including retries)');lg(X0+520,'line-good','requests that succeed');
-  mk('rect',{x:X0+980,y:818,width:40,height:24,class:'spike'},layers.fx);a.text(X0+1032,837,'trigger','note l');
-  a.every(200,()=>{const now=a.clock(),spike=now<s.spikeUntil?60:0;let o=75+rand(-3,3)+spike+s.R;
-   if(now<s.shedUntil){o=Math.min(o,60);s.R=0}
-   const g=o<=100?o:50,f=o-g;s.R+=((!a.on.noretry?f*.7:0)-s.R)*.5;
-   s.h.push({o,g,spike:spike>0});if(s.h.length>N)s.h.shift();
-   off.setAttribute('points',s.h.map((p,i)=>`${toX(i+N-s.h.length)},${toY(p.o)}`).join(' '));
-   good.setAttribute('points',s.h.map((p,i)=>`${toX(i+N-s.h.length)},${toY(p.g)}`).join(' '));
-   const dx=(X1-X0)/(N-1);sp.setAttribute('d',s.h.map((p,i)=>p.spike?`M${toX(i+N-s.h.length)-dx/2},${Y1}h${dx}V${Y0}h${-dx}Z`:'').join(''));
-   a.stat('o','Load offered',Math.round(o),o>100?'bad':'ok');a.stat('g','Requests that succeed',Math.round(g),g<70?'bad':'ok');a.stat('r','Of which retries',Math.round(s.R),s.R>5?'warn':'');
-   if(o<=100)a.status('Healthy','ok');else if(spike)a.status('Overloaded: the spike is the cause','warn');else if(now<s.shedUntil)a.status('Shedding load','warn');
-   else a.status('Spike is over. Still overloaded: metastable','bad');});
- }},
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),DT=.2,CMD=10,TTL=10,RAMP=30,VERDICT_AT=410;
+  const pc=x=>`${Math.round(x*100)}%`;
+  const hm=t=>{const x=Math.floor(15*60+30+t);return String(Math.floor(x/60)%24).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+  const dur=m=>{m=Math.round(m);return m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')}`};
+  const clockT=a.text(640,110,'','watch');clockT.setAttribute('text-anchor','middle');
+  const people=a.node('people',100,300,'People',{kind:'person'});
+  const res=a.node('res',350,140,'DNS resolvers',{w:260,h:100,sub:''});
+  const fb=a.node('fb',590,300,'Facebook',{w:250,sub:''});
+  const bb=a.node('bb',850,300,'Backbone',{w:180,sub:''});
+  const dc=a.node('dc',1095,300,'Data centers',{kind:'db',w:170,h:120,sub:''});
+  const eng=a.node('eng',850,90,'Engineers',{kind:'person'});
+  a.edge('people','fb');
+  s.found={};
+  const hid={res:[res.g,a.edge('people','res'),s.route=a.edge('res','fb')],bb:[bb.g,dc.g,s.link=a.edge('fb','bb'),a.edge('bb','dc')],eng:[eng.g,a.edge('eng','bb',{dashed:1})]};
+  for(const k in hid)hid[k].forEach(e=>e.classList.add('reveal'));
+  const layout=()=>{for(const k in hid)hid[k].forEach(e=>e.style.display=s.found[k]?'':'none')};
+  const found=(...ks)=>{let n=false;ks.forEach(k=>{if(!s.found[k]){s.found[k]=true;n=true}});
+   if(n){fb.g.querySelector('.nlabel').textContent=s.found.dns?'Edge sites':'Facebook';layout();renderButtons()}return n};
+  layout();
+  const vis=id=>id==='people'||id==='fb'||(id==='res'?s.found.res:id==='eng'?s.found.eng:s.found.bb);
+  const pop=(id,t,c)=>{if(vis(id))a.pop(id,t,c)},ev=(id,t,c)=>{s.quiet=a.clock()+2000;pop(id,t,c)};
+  const plan=()=>{const restore=o.oob?CMD+15+(o.guard?10:30):330,dns=restore+20,on=o.all?dns+20:dns;return{blocked:!!o.audit,restore,dns,on,up:on+RAMP}};
+  const BASE=330+20-CMD+RAMP/2;
+  const out=t=>!s.P.blocked&&t>=CMD;
+  const links=t=>!out(t)?1:t<s.P.restore?0:Math.min(1,(t-s.P.restore)/17);
+  const ann=t=>!out(t)||o.guard||t>=s.P.dns;
+  const answered=t=>ann(t)?1:Math.max(0,1-(t-CMD)/TTL);
+  const crashed=t=>o.all&&out(t)&&t>=s.P.dns+8&&t<s.P.on;
+  const svc=t=>!out(t)?1:t<s.P.dns||crashed(t)?0:o.all&&t<s.P.dns+8?1:Math.min(1,(t-s.P.on)/RAMP);
+  const served=t=>answered(t)*links(t)*svc(t);
+  const queries=t=>ann(t)?1:Math.round(1+29*Math.min(1,(t-CMD)/20));
+  const crew=t=>{const P=s.P;if(!out(t))return'at their desks';
+   if(o.oob){if(t<CMD+15)return'trying to connect';if(t<P.restore)return'in, over out-of-band'}
+   else{if(t<CMD+30)return'trying to connect';if(t<CMD+90)return'going on site';if(t<P.restore)return'getting through security'}
+   return t<P.dns?'restoring the backbone':t<P.up?'turning services on':'done'};
+  s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,dark:0,P:plan(),stopped:false,n:0})};
+  const cross=(t,x)=>t-DT<x&&t>=x;
+  const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;const P=s.P;
+   s.dark+=(1-served(t))*DT;
+   if(cross(t,CMD))P.blocked?ev('fb','Command blocked','ok'):ev('fb',s.found.bb?'Backbone down':'Unreachable','bad');
+   if(out(t)){
+    if(cross(t,CMD+8)&&!o.guard)ev('fb','DNS routes withdrawn','bad');
+    if(o.restart&&cross(t,CMD+20))ev('fb','DNS servers restarted','warn');
+    if(o.restart&&cross(t,CMD+28)&&!o.guard)ev('fb','Withdrawn again','bad');
+    if(o.undo&&cross(t,CMD+15))ev(s.found.eng?'eng':'fb',o.oob?'In over out-of-band':'Undo: can’t connect',o.oob?'ok':'bad');
+    if(cross(t,P.restore))ev('fb','Backbone coming back','ok');
+    if(cross(t,P.dns))ev('fb','DNS routes announced','ok');
+    if(o.all&&cross(t,P.dns))ev('dc','All on at once','warn');
+    if(o.all&&cross(t,P.dns+8)){ev('dc','Crashed again','bad');if(vis('dc'))dc.flash('crash')}}
+   const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;const f=s.dark;
+    const[m,tone,sub]=f<1?['✓','ok','the audit stops the command']:f<BASE*.5?['~','warn',o.all?`crashed again · ${dur(f)} vs ${dur(BASE)}`:`dark ${dur(f)} instead of ${dur(BASE)}`]
+     :['✗','bad',`${o.all?'the surge crashes it again':o.undo&&!o.oob?'no way in to undo it':o.guard?'names resolve, pages fail':o.restart?'they withdraw again':o.more?'new servers withdraw too':'still dark'} · ${dur(f)}`];
+    note(m,tone,p.l,sub)}
+   if(t>VERDICT_AT+40)s.stopped=true;
+   if(++s.n%8===0)flow(t,s.n%32===0)};
+  a.every(50,step);
+  const flow=(t,loud)=>{let d=0;const say=(id,m)=>{if(loud)a.at(d,()=>{if(!(a.clock()<s.quiet))pop(id,m,'bad')})};const go=(f,to,cls)=>{if(vis(f)&&vis(to))a.send(f,to,{cls,r:6,spread:18,dur:300,delay:d});d+=300};
+   const ok=Math.random()<answered(t),tries=ok?1:Math.min(5,1+Math.round(queries(t)/8));
+   if(s.found.res){for(let i=0;i<tries;i++)a.send('people','res',{cls:i?'retry':'req',r:6,spread:22,dur:300,delay:i*50});d=300;
+    if(ok)go('res','people','ok');else{go('res','people','bad');say('res','SERVFAIL');return}}
+   const page=Math.random()<served(t);go('people','fb','req');
+   if(page){go('fb','bb','req');go('bb','dc','req');go('dc','bb','ok');go('bb','fb','ok');go('fb','people','ok')}
+   else{if(links(t)>0)go('fb','bb','req');go('fb','people','bad');say('fb',links(t)>0?'Not back yet':s.found.dns?'No data center':'No response')}};
+  const lbl=(y,t,cls='logq')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
+  s.look=k=>{s.panelKind=k;const t=s.t,dark=out(t)&&served(t)<1,A=ann(t),L=links(t);
+   if(k==='dig'){found('res');box('dig · from your laptop');const st=()=>Math.random()<answered(t)?'NOERROR':'SERVFAIL',x=st(),y=st();
+    lbl(570,'$ dig @1.1.1.1 facebook.com');lbl(605,`;; ->>HEADER<<- opcode: QUERY, status: ${x}`,x==='SERVFAIL'?'logq bad':'logq good');
+    lbl(660,'$ dig @8.8.8.8 whatsapp.com');lbl(695,`;; ->>HEADER<<- opcode: QUERY, status: ${y}`,y==='SERVFAIL'?'logq bad':'logq good');
+    verdict(x==='SERVFAIL'?'No resolver can reach Facebook’s name servers.':dark?'The names resolve. The pages still don’t load.':'Answered.');
+    if(x==='SERVFAIL'&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','DNS lookups fail: SERVFAIL','1.1.1.1 and 8.8.8.8 alike');
+     a.say('Every public resolver gives up: SERVFAIL. Is DNS broken, or can nobody reach Facebook’s name servers?')}}
+   if(k==='bgp'){found('res','bgp');box('route-views · routes to Facebook');const nt=A?'BGP routing table entry for ':'% Network not in table';
+    lbl(570,'route-views> show ip bgp 185.89.218.0/23');lbl(605,A?nt+'185.89.218.0/23':nt,A?'logq good':'logq bad');
+    lbl(655,'route-views> show ip bgp 129.134.30.0/23');lbl(690,A?nt+'129.134.30.0/23':nt,A?'logq good':'logq bad');
+    lbl(740,'route-views> show ip bgp 129.134.30.0');lbl(775,'BGP routing table entry for 129.134.0.0/17 · path 3303 6453 32934','logq good');
+    verdict(A?'Every route is announced.':'The routes to Facebook’s DNS servers are gone. The rest are still there.');
+    if(!A&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','DNS routes withdrawn','other Facebook routes still there');
+     a.say('Facebook stopped announcing the routes to its DNS servers, so no resolver can reach them. Its other routes are still there. Who withdrew them, and why?')}}
+   if(k==='dns'){found('res','bgp','dns','bb');box('Edge site · one DNS server');
+    row(570,o.more?'DNS servers, twice as many':'DNS server',o.restart&&out(t)&&t>=CMD+20?'restarted, running':'running','ok');
+    row(625,'Reaches a data center',L>0?'yes':'no',L>0?'ok':'bad');
+    row(680,'Its BGP route',A?'announced':'withdrawn',A?'ok':'bad');
+    row(735,'Its rule',o.guard?'withdraw, unless every site would':'no data center: withdraw','');
+    verdict(!A?'Running and healthy, and unreachable: it withdrew its own route.':dark?'It answers. The answer points at a site cut off from every data center.':'Healthy, route announced.');
+    if(!A&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','DNS servers up, but hidden','no data center, so they withdraw');
+     a.say('They’re running. By design, a DNS server withdraws its route when it can’t reach a data center: a sick site steps aside. Why can’t any of them reach one?')}}
+   if(k==='bb'){found('bb');box('Backbone · fiber between every site');
+    row(570,'Backbone links up',pc(L),L<1?'bad':'ok',L);
+    row(625,'Edge sites that reach a data center',L>=1?'all':L>0?'some':'none',L>=1?'ok':'bad');
+    row(680,'Data centers',L>0?'connected':'cut off, globally',L>0?'ok':'bad');
+    verdict(L===0?'Every link is down: every site is cut off at once.':L<1?'Links coming back.':'All links up.');
+    if(L===0&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','The whole backbone is down','every data center cut off');
+     a.say('Not one link: the whole backbone. So every DNS server, everywhere, judged itself unhealthy at the same moment. What takes down a whole backbone?')}}
+   if(k==='chg'){found('chg');box('Change log · backbone');
+    if(!out(t)&&!(s.P.blocked&&t>=CMD)){row(570,'Today','no changes yet','ok');verdict('Nothing has run yet.');return}
+    row(570,'Job','routine maintenance','');row(625,'Command','assess global backbone capacity','');
+    row(680,'What it did',s.P.blocked?'nothing: it never ran':'took every backbone link down',s.P.blocked?'ok':'bad');
+    row(735,'The audit tool',s.P.blocked?'stopped it':'should stop it; a bug let it run',s.P.blocked?'ok':'bad');
+    verdict(s.P.blocked?'The audit tool did its job.':'A command meant to assess capacity took it all down.');
+    if(!s.P.blocked&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Maintenance took it down','the audit tool had a bug');
+     a.say('Routine maintenance. A command to assess the backbone’s capacity took every link down, and the audit tool built to stop commands like it had a bug. Can’t we just undo it?')}}
+   if(k==='acc'){found('acc','eng');box('Remote access · from the office');const lost=!A&&out(t);
+    row(570,'Normal access',dark&&L===0?'down: the networks are down':'up',dark&&L===0?'bad':'ok');
+    row(625,'Out-of-band access',!out(t)?'up':o.oob?'up: its own path':'down too',!out(t)||o.oob?'ok':'bad');
+    row(680,'Internal tools',lost?'many broken: DNS is gone':'working',lost?'bad':'ok');
+    verdict(!(dark&&L===0)?'Access works.':o.oob?'In over out-of-band: the fix can be typed from here.':'No way in from here. Someone has to go there.');
+    if(dark&&L===0&&!o.oob&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','No way in: access is down','out-of-band too; tools need DNS');
+     a.say('The networks are down, the out-of-band access is down too, and losing DNS broke many internal tools. Nobody can fix this from a desk. What now?')}}
+   if(k==='site'){found('site');box('On site · a data center');
+    row(570,'Engineers',o.oob&&out(t)?'not needed: fixed remotely':crew(t),'');
+    row(625,'Getting in','hard by design: secure access','warn');
+    row(680,'Once inside','routers hard to change, by design','warn');
+    row(735,'Backbone',L===0?'still down':L<1?'coming back':'up',L===0?'bad':L<1?'warn':'ok');
+    verdict(o.oob&&out(t)?'Nobody has to travel.':dark?'Hours. The security that keeps attackers out slows the fix.':'Nothing to do on site.');
+    if(dark&&!o.oob&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','On site, through security','hard to get in, hard to change');
+     a.say('They send engineers to the data centers. The sites are built to be hard to get into and the routers hard to change, even from inside. Facebook says that tradeoff is worth it.')}}
+   if(k==='pw'){found('pw');box('Data centers · power');const P=s.P;
+    row(570,'Each data center',!out(t)?'normal':t<P.on?'down tens of megawatts':t<P.up?'coming back':'normal',!out(t)||t>=P.up?'ok':t<P.on?'bad':'warn');
+    row(625,'Turn it all on at once','a surge: power, caches at risk','bad');
+    row(680,'Practised in storm drills','yes','ok');row(735,'Practised losing the backbone','never','bad');
+    verdict('Bring it back slowly, or it may crash again.');
+    if(out(t)&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Power down tens of MW','all on at once risks new crashes');
+     a.say('Data centers report power use down tens of megawatts. Turn everything on at once and the surge could crash it again. Storm drills had practised this, but never losing the whole backbone.')}}};
+  const FIX={restart:'Restart DNS',more:'More DNS',guard:'DNS guard',undo:'Undo',audit:'Audit fixed',oob:'Out-of-band',all:'All at once'};
+  const label=()=>{const l=Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]);let j=l.join(' + ');if(j.length>27)j=l.join('+');return j.length>27?j.slice(0,26)+'…':j};
+  s.rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same Monday, with the fix. Watch 15:40, then see how long it stays dark.')};
+  s.toggled=k=>s.rerun(Object.keys(FIX).some(x=>o[x])?label():null);
+  s.tick=()=>{const t=s.t,P=s.P,F=s.found,A=ann(t),L=links(t),sv=served(t),q=queries(t);clockT.textContent=hm(t)+' UTC';
+   s.route.classList.toggle('dashed',!A);s.link.classList.toggle('dashed',L===0);
+   res.sub(q>1?`${q}× queries · SERVFAIL`:'1.1.1.1, 8.8.8.8');res.state('hot',q>1);
+   fb.sub(!F.dns?'FB, Instagram, WhatsApp':`DNS${o.more?' ×2':''}: ${A?'route announced':'withdrawn'}`);fb.state('hot',!A||sv<.5);
+   bb.sub(`${pc(L)} links up`);bb.state('hot',L<1);dc.sub(crashed(t)?'crashed again':L>0?'reachable':'cut off');dc.state('hot',L===0||crashed(t));
+   eng.sub(crew(t));people.sub(sv>=1?'pages load':sv>0?`${pc(sv)} load`:'nothing loads');
+   a.stat('load','Pages that load',pc(sv),sv<1?'bad':'ok');
+   a.stat('dig','DNS lookups answered',pc(answered(t)),answered(t)<1?'bad':'ok');
+   if(F.res)a.stat('q','Queries at public resolvers',`${q}× normal`,q>1?'bad':'ok');
+   if(F.bb)a.stat('bb','Backbone links up',pc(L),L<1?'bad':'ok');
+   if(t>=CMD)a.stat('dark','Dark so far',dur(s.dark),s.dark>=1?'bad':'ok');
+   if(F.pw)a.stat('pw','Data center power',!out(t)||t>=P.up?'normal':t<P.on?'down tens of MW':'coming back',!out(t)||t>=P.up?'ok':'warn');
+   if(t<CMD)a.status('A normal Monday','');
+   else if(P.blocked)a.status('The audit tool stopped the command','ok');
+   else if(crashed(t))a.status('Everything on at once: it crashed again','bad');
+   else if(t>=P.up)a.status('Back up','ok');
+   else if(t>=P.dns)a.status('Coming back, step by step','warn');
+   else if(t>=P.restore)a.status('Backbone coming back','warn');
+   else if(F.site&&!o.oob&&t>=CMD+30)a.status('Engineers on their way in, through security','bad');
+   else if(F.bb)a.status('The whole backbone is down','bad');
+   else if(F.dns)a.status('DNS servers up, but their routes are withdrawn','bad');
+   else if(F.res)a.status('DNS lookups fail everywhere','bad');
+   else a.status('Facebook, Instagram, WhatsApp: unreachable','bad')};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
+{key:'metastable',seg:'Finale',tab:'Metastable',title:'Why is it still down?',
+ say:'Friday, 14:00. The app goes down for everyone, and it stays down. Traffic is normal. No deploy is running. What would you check first?',
+ foot:'Simulated. 2× speed. Numbers are the model: 1,000 user requests a second, 10,000 hot keys in the cache, a database that answers 300 queries a second, a 1-second timeout. Blue dots: requests. Amber: retries. Green: answered. Red: errors. Grey: answers nobody waits for.',
+ groups:[
+  {title:'Run it',items:[{k:'run',key:'M',label:'Run the afternoon again',fn(a){a.s.rerun(null)}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'chg',key:'W',label:'What changed?',fn(a){a.s.look('chg')}},
+   {k:'api',key:'S',label:'Check the API servers',fn(a){a.s.look('api')}},
+   {k:'db',key:'D',label:'Check the database',fn(a){a.s.look('db')}},
+   {k:'cache',key:'H',label:'Check the cache',fn(a){a.s.look('cache')}},
+   {k:'trace',key:'T',label:'Trace one request',fn(a){a.s.look('trace')}},
+   {k:'code',key:'C',label:'Read the app’s retry code',fn(a){a.s.look('code')}}]},
+  {title:'The room’s fix',items:[
+   {k:'rollback',key:'B',label:'Roll back the deploy',toggle:1},
+   {k:'db2',key:'U',label:'Twice the database',toggle:1},
+   {k:'restart',key:'E',label:'Restart everything',toggle:1},
+   {k:'budget',key:'J',label:'Retry budget, backoff and jitter',toggle:1},
+   {k:'shed',key:'L',label:'Shed load: only what fits in time',toggle:1},
+   {k:'warm',key:'P',label:'Warm the cache, then reopen slowly',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),DT=.1,NEW=1000,K=10000,NODES=6,TTL=190,MU=300,QMAX=1500,QLIM=150,TO=1,TRIES=4,BUDGET=.1,OPEN=8,TRIG=4,ACT=34,VERDICT_AT=79;
+  const nf=n=>Math.round(n).toLocaleString('en-CA'),pc=x=>`${Math.round(x*100)}%`;
+  const hms=t=>{const x=Math.floor(14*3600-TRIG+t+1e-6);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
+  const clockT=a.text(560,80,'','watch');clockT.setAttribute('text-anchor','middle');
+  const users=a.node('users',150,250,'Users',{kind:'person',sub:''});
+  const api=a.node('api',560,250,'API',{w:300,sub:''});
+  const cache=a.node('cache',1020,140,'Cache',{kind:'cache',w:300,h:110,sub:''});
+  const db=a.node('db',1020,350,'Database',{kind:'db',w:280,h:130,sub:''});
+  a.edge('users','api');
+  const hid={cache:[cache.g,a.edge('api','cache',{dashed:1})],db:[db.g,a.edge('api','db')]};
+  for(const k in hid)hid[k].forEach(e=>e.classList.add('reveal'));
+  s.found={};
+  const layout=()=>{for(const k in hid)hid[k].forEach(e=>e.style.display=s.found[k]?'':'none')};
+  const found=(...ks)=>ks.forEach(k=>{if(!s.found[k]){s.found[k]=true;layout()}});
+  layout();
+  const FIX={rollback:'Roll back',db2:'2× database',restart:'Restart all',budget:'Retry budget',shed:'Shed load',warm:'Warm cache'};
+  const CH={nw:['users','api','req'],rt:['users','api','retry'],hit:['api','cache','req'],miss:['api','db','req'],ans:['db','api','ok'],late:['db','api','cut'],ok:['api','users','ok'],err:['api','users','bad']};
+  const vis=id=>id==='users'||id==='api'||!!s.found[id],acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
+  const emit=()=>{for(const k in acc){const[f,to,cls]=CH[k],n=Math.min(14,Math.ceil(acc[k]/100));
+   if(vis(f)&&vis(to))for(let i=0;i<n;i++)a.send(f,to,{cls,r:5,spread:24,dur:480,delay:i*14});delete acc[k]}};
+  const rnd=()=>{s.seed=(Math.imul(s.seed,1664525)+1013904223)>>>0;return s.seed/4294967296};
+  const hit=()=>s.cf.reduce((x,f)=>x+f,0)/NODES,sum=k=>s.w.reduce((x,w)=>x+w[k],0);
+  const fixOn=()=>Object.keys(FIX).some(x=>o[x]);
+  const label=()=>{const l=Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]);let j=l.join(' + ');if(j.length>27)j=l.join('+');return j.length>27?j.slice(0,26)+'…':j};
+  let cnt;
+  const fillKeys=n=>{const U=s.cf.reduce((x,f)=>x+1-f,0);if(U<=0)return;const add=Math.min(n/(K/NODES),U);cnt.fill+=add*K/NODES;s.cf=s.cf.map(f=>Math.min(1,f+add*(1-f)/U))};
+  const fail=(k,n)=>{if(n<=0)return;if(k>=TRIES){cnt.err+=n;return}
+   if(!(s.acted&&o.budget)){s.due.push({t:s.t+DT,k:k+1,n});return}
+   const r=Math.min(n,s.tokens);s.tokens-=r;cnt.err+=n-r;
+   if(r>0)[1,2,3].forEach(d=>s.due.push({t:s.t+d*(.7+rnd()*.6),k:k+1,n:r/3}))};
+  s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,seed:20261127,cf:Array(NODES).fill(.95),q:[],qlen:0,due:[],tokens:0,mu:MU,gate:1,warm:0,acted:false,redeploy:null,open:0,
+   w:[],okr:1,bins:[],bin:{arr:0,ok:0,n:0},okW:0,errW:0,back:null,stopped:false,n:0})};
+  const act=()=>{s.acted=true;a.pop('api',`The fix goes in: ${label()}`,'warn');
+   if(o.rollback)s.redeploy=s.t;
+   if(o.db2)s.mu=MU*2;
+   if(o.restart){s.cf=s.cf.map(()=>0);s.q.forEach(c=>{if(c.w)fail(c.k,c.n)});s.q=[];s.qlen=0;[api,cache,db].forEach(n=>n.flash('crash'))}
+   if(o.warm){s.warm=1;s.gate=0}};
+  const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;cnt={arr:0,rt:0,ok:0,err:0,served:0,late:0,miss:0,hits:0,fill:0};
+   for(let i=0;i<NODES;i++){const at=x=>x!=null&&Math.abs(t-(x+i*.5))<DT/2;if(at(TRIG)||at(s.redeploy))s.cf[i]=0}
+   if(!s.acted&&t>=ACT-1e-9&&fixOn())act();
+   for(const c of s.q)if(c.w&&t-c.t0>=TO-1e-9){c.w=0;fail(c.k,c.n)}
+   if(s.acted&&o.budget)s.tokens=Math.min(s.tokens+BUDGET*NEW*DT,BUDGET*NEW);
+   const H=hit(),B=[{k:1,n:NEW*DT*(1+.03*Math.sin(t*1.7))}];
+   s.due=s.due.filter(d=>d.t<=t+1e-9?(B.push(d),false):true);
+   for(const b of B){let n=b.n;cnt.arr+=n;if(b.k>1)cnt.rt+=n;
+    if(s.gate<1){const x=n*(1-s.gate);fail(b.k,x);n-=x}
+    cnt.ok+=n*H;cnt.hits+=n*H;const m=n*(1-H),adm=Math.min(m,Math.max(0,(s.acted&&o.shed?QLIM:QMAX)-s.qlen));
+    if(m>adm)fail(b.k,m-adm);
+    if(adm>0){s.q.push({t0:t,n:adm,w:1,k:b.k});s.qlen+=adm;cnt.miss+=adm}}
+   let cap=s.mu*DT;
+   while(cap>1e-9&&s.q.length){const c=s.q[0],x=Math.min(cap,c.n);cap-=x;c.n-=x;s.qlen-=x;cnt.served+=x;
+    if(c.w){cnt.ok+=x;fillKeys(x)}else cnt.late+=x;if(c.n<=1e-9)s.q.shift()}
+   s.qlen=Math.max(0,s.qlen);
+   if(s.warm===1&&!s.q.length&&cap>0){fillKeys(cap*50);if(hit()>.94){s.warm=2;s.open=t;a.pop('api','Cache warm: reopening','ok')}}
+   if(s.warm===2)s.gate=Math.min(1,(t-s.open)/OPEN);
+   s.cf=s.cf.map(f=>f*(1-DT/TTL));
+   s.w.push(cnt);if(s.w.length>10)s.w.shift();
+   s.okr=sum('ok')/(sum('ok')+sum('err')||1);
+   if(s.acted&&s.okr>.95&&sum('err')<NEW*.05){if(s.back==null)s.back=t}else if(s.okr<.5)s.back=null;
+   if(t>=VERDICT_AT-10&&t<VERDICT_AT){s.okW+=cnt.ok;s.errW+=cnt.err}
+   put('nw',NEW*DT);put('rt',cnt.rt);put('hit',cnt.hits);put('miss',cnt.miss);put('ans',cnt.served-cnt.late);put('late',cnt.late);put('ok',cnt.ok);put('err',cnt.err);
+   const bn=s.bin;bn.arr+=cnt.arr;bn.ok+=cnt.ok;bn.n++;
+   if(bn.n===10){s.bins.push({t:Math.round(t-1),arr:bn.arr,ok:bn.ok});s.bin={arr:0,ok:0,n:0};if(s.panelKind==='dash')drawDash()}
+   const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;const f=s.okW/(s.okW+s.errW||1);
+    const[mk_,tone]=f>=.95?['✓','ok']:f>=.5?['~','warn']:['✗','bad'];
+    note(mk_,tone,p.l,f>=.95?`back at ${hms(s.back??t)} · ${pc(f)} served`:o.restart&&!o.shed&&!o.warm?`down again at once · ${pc(f)} served`:`still down · cache ${pc(hit())} · ${pc(f)} served`)}
+   if(t>VERDICT_AT+60)s.stopped=true;
+   if(++s.n%4===0)emit()};
+  a.every(50,step);
+  const drawDash=()=>{box('Dashboard');
+   const X0=170,X1=1200,Y0=840,Y1=560,T1=Math.max(90,s.t),toX=t=>X0+t/T1*(X1-X0),top=5000,toY=v=>Y0-Math.min(v,top)/top*(Y0-Y1);
+   [['line-off','requests in',560],['line-good','users served',790],['cap','users',1040]].forEach(([c,t,x])=>{mk('line',{x1:x,x2:x+34,y1:503,y2:503,class:c},panel);mk('text',{x:x+44,y:510,class:'pmono'},panel).textContent=t});
+   [0,2500,5000].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=nf(v)});
+   mk('line',{x1:X0,x2:X1,y1:toY(NEW),y2:toY(NEW),class:'cap'},panel);
+   [0,30,60,90].forEach(d=>{const t=TRIG+d;if(t<=T1)mk('text',{x:toX(t)+48,y:Y0+28,class:'axis'},panel).textContent=hms(t)});
+   if(s.acted){const x=toX(ACT);mk('line',{x1:x,x2:x,y1:Y1,y2:Y0,class:'grid'},panel);mk('text',{x:x-8,y:Y1+22,class:'axis'},panel).textContent='fix'}
+   mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.arr)}`).join(' '),class:'line-off'},panel);
+   mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.ok)}`).join(' '),class:'line-good'},panel)};
+  const lbl=(y,t,cls='logq')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
+  const down=()=>s.t>TRIG+3&&s.okr<.5;
+  const loops=()=>{if(s.seen.has('loops')||!s.seen.has('cache')||!(s.seen.has('code')||s.seen.has('trace')))return;s.seen.add('loops');
+   note('•','bad','Two loops keep it down','retries + an empty cache');
+   a.say('Two loops. Retries keep the database swamped. A swamped database answers too late to refill the cache, and an empty cache sends everything to the database. The deploy is long gone. How do you break the loops?')};
+  s.look=k=>{s.panelKind=k;const t=s.t,H=hit(),arr=sum('arr'),served=sum('served'),late=sum('late'),wasted=served>0&&late>served*.5;
+   if(k==='dash'){drawDash();
+    if(down()&&!s.seen.has(k)){s.seen.add(k);note('•','bad',`Load ${(arr/NEW).toFixed(1)}×, users 1×`,`${nf(arr)}/s from ${nf(NEW)} users/s`);
+     a.say(`The users didn’t change: still ${nf(NEW)} a second. The load did, and almost nobody gets served. Where do the extra requests come from?`)}}
+   if(k==='chg'){box('What changed · deploys and config, today');
+    lbl(570,'11:42:10  config  feature flag dark-mode: 10% → 50%');
+    if(t>=TRIG){lbl(610,'14:00:00  deploy  cache 7.2 → 7.3, rolling restart of 6 servers','logq bad');if(t>=TRIG+3)lbl(650,'14:00:03  deploy  finished: 6 of 6 servers healthy')}
+    verdict(t<TRIG?'Nothing since this morning.':t<TRIG+3?'A deploy is restarting the cache servers.':'A deploy restarted the cache at 14:00. It finished at 14:00:03.');
+    if(down()&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Trigger: a cache deploy','over at 14:00:03, still down');
+     a.say('A routine deploy restarted the six cache servers at 14:00 and finished three seconds later, all healthy. The trigger is over. So why are we still down?')}}
+   if(k==='api'){found('db');box('API servers');const d=down();
+    row(570,'CPU',d?'22%':'18%','ok',d?.22:.18);row(625,'Memory','fine','ok');
+    row(680,'Requests waiting on the database',d?nf(s.qlen):'none',d?'bad':'ok');row(735,'Errors',d?'timeouts and “database busy”':'none',d?'bad':'ok');
+    verdict(d?'The API servers are fine. They wait on the database.':'Healthy.');
+    if(d&&!s.seen.has(k)){s.seen.add(k);note('✗','bad','The API servers?','CPU 22%, waiting on the database');
+     a.say('The API servers are nearly idle. Every request waits on the database, then fails. What is the database doing?')}}
+   if(k==='db'){found('db');box('Database');
+    row(570,'Queries answered a second',`${nf(served)} of ${nf(s.mu)}`,served>=s.mu*.95?'bad':'ok',Math.min(1,served/s.mu));
+    row(625,'Queue',`${nf(s.qlen)} waiting · ${(s.qlen/s.mu).toFixed(1)} s`,s.qlen/s.mu>TO?'bad':'ok');
+    row(680,'Answers after the 1 s timeout',pc(served?late/served:0),wasted?'bad':'ok');
+    row(735,'Slow-query log','the same cache-miss lookups','');
+    verdict(wasted?'Flat out, answering callers who already gave up.':'Keeping up.');
+    if(wasted&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Database busy for nobody',`${pc(late/served)} of answers come too late`);
+     a.say(`The database runs flat out, ${nf(s.mu)} queries a second, and every answer arrives after the 1-second timeout. The caller already left. Why does it get so many queries?`)}}
+   if(k==='cache'){found('cache');box('Cache · 6 servers');
+    row(570,'Hit rate (normally 95%)',pc(H),H<.8?'bad':'ok',H);
+    row(625,'Hot keys cached',`${nf(H*K)} of ${nf(K)}`,H<.8?'bad':'ok');
+    row(680,'Keys refilled a second',nf(sum('fill')),'');
+    row(735,'Refills from','answers that arrive in time','');
+    verdict(H<.5&&wasted?'Empty since 14:00. It refills only from answers in time. None are.':H<.8&&t>TRIG?'Emptied at 14:00, refilling.':'Warm.');
+    if(H<.5&&t>TRIG+3&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','The cache is empty','emptied at 14:00, can’t refill');
+     a.say(wasted?'The deploy emptied the cache, and it hasn’t refilled. It refills only from answers that arrive in time, and none do. Every miss goes to the database.':'The deploy emptied the cache. Every miss goes to the database.')}}
+   if(k==='trace'){found('cache','db');
+    if(!down()){box('Trace · GET /feed');lbl(575,`${hms(t)}  cache hit · 2 ms · 200 OK`,'logq good');verdict(t<TRIG?'Fast.':'Look again while it’s down.');return}
+    box('Trace · GET /feed · one tap');const T0=hms(t-2.2);
+    lbl(570,`try 1  ${T0}  cache miss → waits for the database … timeout after 1 s`,'logq bad');
+    lbl(608,'try 2  +1.0 s    cache miss → “database busy”, error at once','logq bad');
+    lbl(646,'try 3  +1.0 s    cache miss → “database busy”, error at once','logq bad');
+    lbl(684,'try 4  +1.0 s    cache miss → waits for the database … timeout after 1 s','logq bad');
+    lbl(722,`       +${(s.qlen/s.mu).toFixed(1)} s    the database answers try 1. Nobody waits for it, nothing is cached.`);
+    verdict('One tap, four requests, four failures. The answer comes later, to nobody.');
+    if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','One tap, four requests','each failure sends another');
+     a.say('One tap became four requests. Each one missed the cache and failed, and the database answered the first one long after the app gave up.')}
+    loops()}
+   if(k==='code'){box('App · FeedClient.kt');const b=s.acted&&o.budget;
+    [['suspend fun feed(): Feed {',''],['  repeat(4) { attempt ->',''],['    try { return api.get("/feed", timeout = 1.seconds) }',''],
+     b?['    catch (e: IOException) { budget.spend(); delay(backoff(attempt)) }','ok']:['    catch (e: IOException) { }'.padEnd(52)+'// try again, right now','bad'],
+     ['  }',''],['  throw FeedUnavailable()',''],['}','']].forEach(([x,c],i)=>{mk('text',{x:70,y:556+i*38,class:'code '+c},panel).textContent=x});
+    verdict(b?'Retries capped at 10% of traffic, spread out with jitter.':'Every failure becomes another request, right away.');
+    if(!b&&!s.seen.has(k)){s.seen.add(k);note('✓','ok','Retries, no backoff','one tap, up to 4 requests at once');
+     a.say('Every failure is retried at once, up to four times. When the database falls behind, the app sends it up to four times the work.')}
+    loops()}};
+  s.rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same afternoon, same deploy. The fix goes in at 14:00:30, long after the deploy is over. Does it come back?')};
+  s.toggled=k=>s.rerun(fixOn()?label():null);
+  s.tick=()=>{const t=s.t,H=hit(),arr=sum('arr'),served=sum('served'),late=sum('late'),F=s.found;clockT.textContent=hms(t);
+   users.sub(`${nf(NEW)} a second`);api.sub(`${nf(arr)} requests/s`);api.state('hot',s.okr<.5);
+   cache.sub(`hit rate ${pc(H)}`);cache.state('hot',H<.5);
+   db.sub(`${nf(served)}/s · ${nf(s.qlen)} waiting`);db.state('hot',served>=s.mu*.95);
+   a.stat('users','Users’ requests a second',`${nf(NEW)}/s`,'');
+   a.stat('arr','Requests reaching the API',`${nf(arr)}/s`,arr>NEW*1.5?'bad':'ok');
+   a.stat('okr','Users served',pc(s.okr),s.okr<.5?'bad':s.okr<.95?'warn':'ok');
+   if(F.cache)a.stat('hit','Cache hit rate',pc(H),H<.5?'bad':H<.9?'warn':'ok');
+   if(F.db)a.stat('late','Database answers too late',pc(served?late/served:0),late>served*.5?'bad':'ok');
+   if(s.seen.has('code')||s.seen.has('trace'))a.stat('rt','Retries a second',`${nf(sum('rt'))}/s`,sum('rt')>NEW*.5?'bad':'');
+   if(t<TRIG)a.status('A normal afternoon','');
+   else if(s.warm===1)a.status('Front door closed: warming the cache','warn');
+   else if(s.warm===2&&s.gate<1)a.status('Reopening the front door slowly','warn');
+   else if(s.okr>=.95)a.status(s.acted?'Back up':'A normal afternoon','ok');
+   else if(s.okr<.5)a.status(s.seen.has('loops')?'Stuck: retries and an empty cache':s.seen.has('chg')?'The deploy is over. Still down.':'The app is down','bad');
+   else a.status(s.acted&&o.shed?'Shedding load: coming back':'Struggling','warn')};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
 ];
 
 /* Presenter cheat sheet: [mark, why] per fix, plus a line about the slider. Shown only in the presenter window. */
@@ -2149,14 +2480,33 @@ const HINTS={
    ['~','SBOM','After the fact: it lists “xz 5.6.1” correctly and says nothing about intent.'],
    ['✓','CI that asserts the sandbox is on','Would have caught the Landlock sabotage (a lone dot broke the check for five weeks), not the sshd backdoor.']],
   _note:'Facts to get right on stage: he started with CPU on failed bot logins, not the 500 ms (that came after); it took about 2 years 4 months, not months; it’s root code execution before login for one key, not an auth bypass; no confirmed attribution. Lasse Collin was an unpaid maintainer under a pressure campaign, not careless.'},
+ 'fb-vanish':{
+  restart:['✗','They were never down: the post says the DNS servers “became unreachable even though they were still operational.” Restarted, they still can’t reach a data center and withdraw again.'],
+  more:['✗','DNS wasn’t overloaded. Every new server runs the same health check, can’t reach a data center, and withdraws too.'],
+  guard:['~','Alone, users see no change: names resolve, but every site is cut off from the data centers. Not in the post. Its value is inside: losing DNS broke many internal tools. With O, the fix comes sooner.'],
+  undo:['✗','With what? Normal access was down with the networks, the out-of-band access was down too, and losing DNS broke many internal tools. With O it works.'],
+  audit:['✓','The post: the systems are designed to audit commands like this one, “but a bug in that audit tool prevented it from properly stopping the command.” A working audit stops it: nothing goes dark.'],
+  oob:['~','Facebook had out-of-band access, and it was down too; the post doesn’t say why. A way in that doesn’t ride the backbone skips the trip and the security: hours shorter, still dark.'],
+  all:['✗','The post: flipping everything back on at once “could potentially cause a new round of crashes”, and reversing dips of tens of megawatts puts electrical systems and caches at risk. They ramped up carefully instead.'],
+  _more:[['~','Stage it: one region first','Not in the post. A command meant to assess global capacity may not split by region, but one dark slice beats all of it.'],
+   ['✓','Drill the big one','Their storm drills take a service, a data center or a region offline. They had never simulated losing the whole backbone, and say they will look for ways to.'],
+   ['~','Less security, faster recovery','The post weighs it and keeps the security: greatly increased day-to-day security vs. a slower recovery from a hopefully rare event.']],
+  _note:'Checks open one layer at a time: L (lookup) or B (BGP) first, then D (DNS server), K (backbone), C (change log) and T (connect), G (on site), P (power). Fixes appear as the room finds their layer. Space pauses: the dark phase is about 85 s on screen.  ·  The withdrawal was a designed health check: one sick site steps aside. It took all of DNS down because the whole backbone failed at once. Cloudflare saw public resolvers handle 30× their usual queries as apps and people retried.'},
  metastable:{
-  noretry:['✓','Turn retries off and the load drops back under capacity once the spike ends. A thought experiment: users retry by reloading. The real levers are retry budgets, backoff with jitter and admission control.'],
-  shed:['✓','Shedding load breaks the loop: drop below capacity for a moment and the retries drain away.'],
-  _note:'Slack 2-22-22 was a cache loop, not retries: empty caches sent an expensive query to the database and the caches could not refill. Slack’s clients already backed off with jitter, so turning retries off would not have saved them.'},
+  rollback:['✗','The deploy is already over. A rollback is one more deploy: it restarts the cache servers and empties the cache again. Still down.'],
+  db2:['✗','600 answers a second against thousands of misses a second. The queue stays full, every answer still arrives after the timeout, and the cache still can’t refill. Capacity added while the loop runs goes to the loop.'],
+  restart:['✗','The queues empty and the graph dips for a second. The cache comes back empty, every waiting user retries at once, and it is down again within seconds.'],
+  budget:['~','Retries drop to 10% of traffic, with backoff and jitter: the load falls from about 3,700 to 1,100 a second. Alone it stays down: the empty cache still sends every request to a database that answers 300. Needed, not enough.'],
+  shed:['✓','The API sends the database only what it can answer within the timeout and returns a fast 503 for the rest. Answers arrive in time, the cache refills, and in about 20 s everyone is served. Some users see errors on the way.'],
+  warm:['✓','Close the front door, load the hot keys in bulk, then let traffic back in over 8 s. Everyone waits about 10 s, then it is back at once. Bring capacity back deliberately, not all at once.'],
+  _more:[['~','Make the deploy restart one cache server at a time, slowly','Prevents this trigger next time. The next spike, failover or network blip finds the same loops.'],
+   ['✓','Drop work whose caller gave up','Pass the deadline along with the request. A query whose caller already left is skipped, so the database stops working for nobody.'],
+   ['✓','Test recovery, not only load','Empty the cache or add a spike in a load test, then remove it. If the system doesn’t come back on its own, it has a loop.']],
+  _note:'The stage starts with the users and the API. S (API servers) or D (database) shows the database; H (cache) shows the cache; T (trace) shows both. W (what changed) finds the deploy, over at 14:00:03. Every fix goes in at 14:00:30, long after the trigger; the verdict lands at 14:01:15. M reruns and keeps what was found; R hides it again. Two loops, one outage: AWS DynamoDB 2015 was the retry loop, Slack 2-22-22 the cache loop. Slack’s clients already backed off with jitter, which is why cutting retries alone isn’t enough here.'},
 };
 
 /* Real outages per scene: excerpts from the talk's research page (presentation-deep-issue), each linking its source. */
-const REAL={"herd-7am": {"h": "Everything starts at the same moment", "c": [{"org": "Microsoft Azure", "date": "Sep 30, 2026", "title": "Resumed gateway updates swamp Azure's networking control plane", "text": "Azure had temporarily paused operating system updates for a group of its networking gateways. When the pause expired, a large number of updates restarted within a short period, and the restarting gateways all asked a shared regional control plane for their configuration. A recent change had already made each of those requests slower, so the control plane was overwhelmed region after region. Management operations for ExpressRoute, VPN Gateway, Application Gateway, Azure Firewall and other networking services failed intermittently, and some ExpressRoute gateways lost connectivity.", "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=7Q30-010", "pub": "Microsoft Azure status history"}, {"org": "Slack", "date": "Jan 4, 2021", "title": "Slack's first Monday back after the holidays", "text": "January 4, 2021 was the first working day of the year for many Slack users. Client caches were cold after the holidays, so each client pulled down more data than usual. An AWS network gateway Slack depends on did not scale fast enough and began dropping packets. Slack's web tier then tried to add 1,200 servers in 14 minutes, but the provisioning service overloaded, hitting its open-files limit. Slack was down for much of the morning, degraded by 9:15 AM Pacific, and back to normal by 10:40.", "url": "https://slack.engineering/slacks-outage-on-january-4th-2021/", "pub": "Slack Engineering"}]}, "retry-storm": {"h": "The hiccup ends. The retries don’t.", "c": [{"org": "Amazon Web Services", "date": "Sep 20, 2015", "title": "DynamoDB metadata service held down by retries", "text": "A short network blip caused many DynamoDB storage servers to re-request their configuration from an internal metadata service at the same moment. That service had quietly become too slow as a popular new feature made each server's configuration data larger, so requests timed out, servers retried, and the retries kept it overloaded. Error rates hit about 55%, and services built on DynamoDB, such as SQS, Auto Scaling and CloudWatch, were disrupted.", "url": "https://aws.amazon.com/message/5467D2/", "pub": "Amazon Web Services"}, {"org": "Google (Gmail)", "date": "Jan 24, 2026", "title": "A retry storm overwhelms Gmail's spam checking", "text": "A brief error in one part of Gmail's mail-processing pipeline set off a retry mechanism designed for exactly that kind of hiccup, and the retries overwhelmed Gmail's spam-checking systems for hours. Mail kept arriving, but much of it was not fully classified: users saw warnings that messages had not been scanned for spam, promotional and social labels went missing, and some mail was delayed by up to 10 minutes.", "url": "https://www.google.com/appsstatus/dashboard/incidents/NNnDkY9CJ36annsfytjQ", "pub": "Google Workspace Status Dashboard"}]}, "duplicates": {"h": "One bad message blocks everything", "c": [{"org": "incident.io", "date": "Nov 18, 2022", "title": "One bad queue message crashes incident.io's whole app, again and again", "text": "incident.io ran its web server, background workers and scheduled jobs as one Go program, with Google Pub/Sub as its message queue. One message made a handler panic, and the panic escaped the app's safety net because the Pub/Sub client runs handlers in separate goroutines. The program crashed, restarted, received the same message again and crashed again. Engineers ended the loop by purging the affected subscriptions, after 13 minutes of downtime over 32.", "url": "https://incident.io/blog/intermittent-downtime", "pub": "incident.io blog, Nov 30, 2022"}, {"org": "SourceLair", "date": "Apr 14, 2015", "title": "A visibility timeout redelivers the same task, and the same email, every hour", "text": "SourceLair moved its Celery task broker to Redis. With Redis, a task that isn't acknowledged within the visibility timeout is handed to another worker. Follow-up emails were scheduled 96 hours ahead, so those tasks sat unacknowledged and were redelivered about once an hour, and each delivery sent the email again. One user received 87 copies. SourceLair replaced the scheduled tasks with a daily job that sends each email once.", "url": "https://www.sourcelair.com/blog/articles/66/post-mortem-why-several-users-got-spammed-with-emails", "pub": "SourceLair blog"}, {"org": "LaunchNotes", "date": "Jul 19, 2024", "title": "A retried job re-sends to everyone it already emailed", "text": "LaunchNotes ran a scheduled Sidekiq job to send its weekly roadmap emails. The job hit a rare edge case, errored and was retried. The retry did not skip people who had already received the email, so it re-ran the whole original batch and sent duplicates. Only internal management portal users were affected, not page subscribers. The fix stopped retries from re-sending to recipients who had already succeeded.", "url": "https://status.launchnotes.com/incidents/01J364YWJ9TXQVSV95FG1MSDE0/write-up", "pub": "LaunchNotes status page write-up"}]}, "metastable": {"h": "The trigger is gone. The outage isn’t.", "c": [{"org": "Amazon Web Services", "date": "Sep 20, 2015", "title": "DynamoDB metadata service held down by retries", "text": "A short network blip caused many DynamoDB storage servers to re-request their configuration from an internal metadata service at the same moment. That service had quietly become too slow as a popular new feature made each server's configuration data larger, so requests timed out, servers retried, and the retries kept it overloaded. Error rates hit about 55%, and services built on DynamoDB, such as SQS, Auto Scaling and CloudWatch, were disrupted.", "url": "https://aws.amazon.com/message/5467D2/", "pub": "Amazon Web Services"}, {"org": "Slack", "date": "Feb 22, 2022", "title": "Slack's 2-22-22 cache and database feedback loop", "text": "Slack was upgrading a background service on its servers in stages, and on the third stage this quietly swapped some of its cache servers for empty new ones. With fewer answers in the cache, a normally hidden, expensive database lookup ran far more often and overloaded the database. The cache could not refill, so the system stayed stuck and many users could not connect until engineers throttled traffic and changed the query.", "url": "https://slack.engineering/slacks-incident-on-2-22-22/", "pub": "Slack Engineering"}, {"org": "Facebook", "date": "Sep 23, 2010", "title": "Facebook's cache-invalidation feedback loop", "text": "An automated system meant to repair bad configuration values in cache saw a new value, written to the persistent store, as invalid. Every client tried to fix it by fetching the value again from the database, the database cluster was buried under the queries, and every error made clients delete the cache key and query again. Facebook had to stop all traffic to that database cluster, which meant turning the site off.", "url": "https://engineering.fb.com/2010/09/23/uncategorized/more-details-on-today-s-outage/", "pub": "Facebook Engineering (Robert Johnson), Sept 23, 2010"}]}, "n-plus-one": {"h": "One query per row, thousands of times", "c": [{"org": "GitLab", "date": "Feb 20, 2026", "title": "GitLab's search-index job runs about 5,000 queries per batch", "text": "A background job on GitLab.com updated storage figures for up to 1,000 search indexes per run. For each index it loaded the related node record separately and ran more queries, about 5,000 per run. Single runs took over 30 minutes, so other jobs queued behind it and missed their targets, and search-related performance degraded for several teams. GitLab's fix loads the related records in grouped queries, cutting a run to roughly 1,000 queries, though the worker was still slow enough to trigger a follow-up incident in March.", "url": "https://gitlab.com/gitlab-com/gl-infra/production/-/work_items/21344", "pub": "GitLab production incident tracker (#21344)"}]}, "herd": {"h": "Every cache entry rebuilt at once", "c": [{"org": "GitHub", "date": "Mar 3, 2026", "title": "A deploy makes every user's settings cache expire at once", "text": "GitHub deployed a change meant to reduce the heavy write load on its user settings cache. A bug in that change made every user's cache entry expire, get recalculated and get rewritten at the same time. The surge of writes caused replication delays that cascaded through the platform, and at the peak about 40% of github.com requests and 43% of API requests failed. GitHub rolled the deploy back, and a similar cache change had caused two incidents on Feb 9.", "url": "https://github.blog/news-insights/company-news/github-availability-report-march-2026/", "pub": "GitHub Blog, availability report for March 2026"}]}, "crawlers": {"h": "The crawlers don’t ask for the same page twice", "c": [{"org": "GitLab", "date": "Oct 6, 2026", "title": "Anonymous crawlers exhaust GitLab's Git storage on merge-request diffs", "text": "GitLab saw anonymous crawlers walking merge-request diff pages of one public repository at a time, from roughly 12,000 to 17,000 different IPs per burst. Each diff is built by GitLab's Git storage service, and anonymous and signed-in users shared the same small request budget per repository. The crawlers used it up, so signed-in users of the crawled repository got HTTP 503 errors on their diffs. GitLab added a separate, smaller budget for anonymous requests so they are shed first.", "url": "https://gitlab.com/gitlab-com/gl-infra/production/-/work_items/23112", "pub": "GitLab production change request #23112"}, {"org": "Wikimedia Foundation", "date": "Apr 1, 2025", "title": "Bots read the long tail, which caches can't absorb", "text": "Wikimedia reported that crawler bots read large numbers of pages, including the unpopular ones, which are less likely to sit in the regional caches. Those requests travel to the core data centers, which is far more expensive. Bots made up about 35% of pageviews but at least 65% of the most expensive traffic. The Foundation's site reliability team has to block overwhelming crawler traffic before it affects readers.", "url": "https://diff.wikimedia.org/2025/04/01/how-crawlers-impact-the-operations-of-the-wikimedia-projects/", "pub": "Wikimedia Diff"}]}, "reactive": {"h": "When every thread is waiting", "c": [{"org": "CircleCI", "date": "Jul 2, 2026", "title": "CircleCI's API runs out of threads waiting on a slow data service", "text": "CircleCI ran a data deletion job just as customers deleted many projects, and a data service behind its API slowed down. The API's connections to that service had no timeout for slow responses, so requests kept waiting and used up all the available threads. With none left, the request routing layer could not serve anything else. Customers could not log in, load the UI or start pipelines for about an hour and a half. Engineers scaled up the services and cancelled the maintenance job.", "url": "https://discuss.circleci.com/t/post-incident-report-july-2-2026-outage-impacting-web-experience-and-pipelines-starting/54759", "pub": "CircleCI Discuss, Jul 10, 2026"}, {"org": "Canva", "date": "Nov 12, 2024", "title": "A lock on Canva's event-loop threads meets a 1.5 million requests a second spike", "text": "Canva's API Gateway runs on Netty, an event-loop design where code on the event loop threads must never block. A telemetry change had added a lock that was taken every time a metric was recorded, and under load that contention cut how many requests each gateway task could handle. Then 270,000 browsers that had been waiting on one stalled file were released at once, sending 1.5 million requests a second, three times the usual peak. The gateway tasks ran out of memory and canva.com was down for about 50 minutes.", "url": "https://www.canva.dev/blog/engineering/canva-incident-report-api-gateway-outage/", "pub": "Canva Engineering Blog, Dec 20, 2024"}]}, "lead-storm": {"h": "Our own clients can be the attack", "c": [{"org": "GitHub", "date": "Aug 17, 2026", "title": "A latent client retry bug amplifies GitHub's authentication overload", "text": "A new traffic peak pushed one GitHub datacenter's load balancers past their limits, and a service-mesh sidecar hit its concurrency limit without scaling up. Authentication slowed and failed across issues, pull requests, APIs, Actions and Copilot. GitHub says a latent client retry bug sharply amplified traffic to one internal authentication endpoint, and clients were not bound enough to keep a partial degradation from becoming a broader overload. Engineers reduced gateway retries, blocked the retry-triggering requests and ramped traffic back up gradually.", "url": "https://github.blog/news-insights/company-news/github-availability-report-august-2026/", "pub": "GitHub Blog, availability report August 2026"}, {"org": "Cloudflare", "date": "Sep 12, 2025", "title": "Cloudflare's own dashboard overwhelms its Tenant Service API", "text": "A bug in Cloudflare's dashboard made each page load call its Tenant Service API many times instead of once, and retry failed calls. That service was also being updated, and it became overwhelmed. Because it is part of API request authorization, other APIs returned 5xx errors too. After engineers restarted it, every open dashboard re-authenticated at once and overloaded it again. Cloudflare said it would add random delays to dashboard retries to spread them out.", "url": "https://blog.cloudflare.com/deep-dive-into-cloudflares-sept-12-dashboard-and-api-outage/", "pub": "Cloudflare Blog, Sep 13, 2025"}]}, "xz": {"h": "The release came from someone you trusted", "c": [{"org": "event-stream (npm)", "date": "Nov 26, 2018", "title": "New maintainer slipped wallet-stealing code into event-stream", "text": "A new maintainer of event-stream, a Node.js streaming library, added a small dependency called flatmap-stream in September 2018. A version of that dependency carried hidden code aimed at one app: when developers built the Copay bitcoin wallet, it altered the wallet's code so that versions 5.0.2 through 5.1.0 would send account details and private keys from wallets holding more than 100 bitcoin or 1,000 Bitcoin Cash to the attacker. npm removed the malicious packages in November 2018.", "url": "https://blog.npmjs.org/post/180565383195/details-about-the-event-stream-incident", "pub": "npm Blog, Nov 27, 2018"}, {"org": "SolarWinds", "date": "Dec 14, 2020", "title": "Orion build system compromised to ship a backdoor in updates", "text": "SolarWinds found that attackers had compromised the build system for its Orion products and inserted a vulnerability into updates released between March and June 2020. The malicious code was not in the source code repository; it was added during the build, so customers who downloaded or updated Orion in that window received it. SolarWinds notified about 33,000 active Orion maintenance customers and estimated that fewer than 18,000 had installed an affected version.", "url": "https://www.sec.gov/Archives/edgar/data/1739942/000162828020017451/swi-20201214.htm", "pub": "SolarWinds Form 8-K, SEC, Dec 14, 2020"}, {"org": "axios", "date": "Mar 31, 2026", "title": "Socially engineered maintainer's account published poisoned axios", "text": "After a social engineering campaign of about two weeks, attackers put remote-access malware on the axios lead maintainer's computer and took his npm credentials. They published axios 1.14.1 and 0.30.4, which added a new dependency, plain-crypto-js, that installed a remote access trojan on macOS, Windows and Linux. The versions were live for about three hours. When users filed issues, the attacker deleted them from the compromised account; another collaborator contacted npm.", "url": "https://github.com/axios/axios/issues/10636", "pub": "axios post-mortem, Apr 2, 2026"}]}};
+const REAL={"fb-vanish": {"h": "Every DNS server stepped aside at once", "c": [{"org": "Facebook", "date": "Oct 4, 2021", "title": "One maintenance command takes Facebook off the internet", "text": "During routine maintenance, a command meant to assess the capacity of Facebook's global backbone took down all of its connections, and a bug in the audit tool that should have stopped it let it through. Cut off from the data centers, Facebook's DNS servers judged their network unhealthy and withdrew their BGP routes, as designed, so Facebook, Instagram and WhatsApp disappeared from the internet. The primary and out-of-band network access was down too, and losing DNS broke internal tools, so engineers went on site through the data centers' security, then brought services back carefully to avoid a surge.", "url": "https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/", "pub": "Engineering at Meta (Santosh Janardhan), Oct 5, 2021"}]}, "herd-7am": {"h": "Everything starts at the same moment", "c": [{"org": "Microsoft Azure", "date": "Sep 30, 2026", "title": "Resumed gateway updates swamp Azure's networking control plane", "text": "Azure had temporarily paused operating system updates for a group of its networking gateways. When the pause expired, a large number of updates restarted within a short period, and the restarting gateways all asked a shared regional control plane for their configuration. A recent change had already made each of those requests slower, so the control plane was overwhelmed region after region. Management operations for ExpressRoute, VPN Gateway, Application Gateway, Azure Firewall and other networking services failed intermittently, and some ExpressRoute gateways lost connectivity.", "url": "https://azure.status.microsoft/en-us/status/history/?trackingId=7Q30-010", "pub": "Microsoft Azure status history"}, {"org": "Slack", "date": "Jan 4, 2021", "title": "Slack's first Monday back after the holidays", "text": "January 4, 2021 was the first working day of the year for many Slack users. Client caches were cold after the holidays, so each client pulled down more data than usual. An AWS network gateway Slack depends on did not scale fast enough and began dropping packets. Slack's web tier then tried to add 1,200 servers in 14 minutes, but the provisioning service overloaded, hitting its open-files limit. Slack was down for much of the morning, degraded by 9:15 AM Pacific, and back to normal by 10:40.", "url": "https://slack.engineering/slacks-outage-on-january-4th-2021/", "pub": "Slack Engineering"}]}, "retry-storm": {"h": "The hiccup ends. The retries don’t.", "c": [{"org": "Amazon Web Services", "date": "Sep 20, 2015", "title": "DynamoDB metadata service held down by retries", "text": "A short network blip caused many DynamoDB storage servers to re-request their configuration from an internal metadata service at the same moment. That service had quietly become too slow as a popular new feature made each server's configuration data larger, so requests timed out, servers retried, and the retries kept it overloaded. Error rates hit about 55%, and services built on DynamoDB, such as SQS, Auto Scaling and CloudWatch, were disrupted.", "url": "https://aws.amazon.com/message/5467D2/", "pub": "Amazon Web Services"}, {"org": "Google (Gmail)", "date": "Jan 24, 2026", "title": "A retry storm overwhelms Gmail's spam checking", "text": "A brief error in one part of Gmail's mail-processing pipeline set off a retry mechanism designed for exactly that kind of hiccup, and the retries overwhelmed Gmail's spam-checking systems for hours. Mail kept arriving, but much of it was not fully classified: users saw warnings that messages had not been scanned for spam, promotional and social labels went missing, and some mail was delayed by up to 10 minutes.", "url": "https://www.google.com/appsstatus/dashboard/incidents/NNnDkY9CJ36annsfytjQ", "pub": "Google Workspace Status Dashboard"}]}, "duplicates": {"h": "One bad message blocks everything", "c": [{"org": "incident.io", "date": "Nov 18, 2022", "title": "One bad queue message crashes incident.io's whole app, again and again", "text": "incident.io ran its web server, background workers and scheduled jobs as one Go program, with Google Pub/Sub as its message queue. One message made a handler panic, and the panic escaped the app's safety net because the Pub/Sub client runs handlers in separate goroutines. The program crashed, restarted, received the same message again and crashed again. Engineers ended the loop by purging the affected subscriptions, after 13 minutes of downtime over 32.", "url": "https://incident.io/blog/intermittent-downtime", "pub": "incident.io blog, Nov 30, 2022"}, {"org": "SourceLair", "date": "Apr 14, 2015", "title": "A visibility timeout redelivers the same task, and the same email, every hour", "text": "SourceLair moved its Celery task broker to Redis. With Redis, a task that isn't acknowledged within the visibility timeout is handed to another worker. Follow-up emails were scheduled 96 hours ahead, so those tasks sat unacknowledged and were redelivered about once an hour, and each delivery sent the email again. One user received 87 copies. SourceLair replaced the scheduled tasks with a daily job that sends each email once.", "url": "https://www.sourcelair.com/blog/articles/66/post-mortem-why-several-users-got-spammed-with-emails", "pub": "SourceLair blog"}, {"org": "LaunchNotes", "date": "Jul 19, 2024", "title": "A retried job re-sends to everyone it already emailed", "text": "LaunchNotes ran a scheduled Sidekiq job to send its weekly roadmap emails. The job hit a rare edge case, errored and was retried. The retry did not skip people who had already received the email, so it re-ran the whole original batch and sent duplicates. Only internal management portal users were affected, not page subscribers. The fix stopped retries from re-sending to recipients who had already succeeded.", "url": "https://status.launchnotes.com/incidents/01J364YWJ9TXQVSV95FG1MSDE0/write-up", "pub": "LaunchNotes status page write-up"}]}, "metastable": {"h": "The trigger is gone. The outage isn’t.", "c": [{"org": "Amazon Web Services", "date": "Sep 20, 2015", "title": "DynamoDB metadata service held down by retries", "text": "A short network blip caused many DynamoDB storage servers to re-request their configuration from an internal metadata service at the same moment. That service had quietly become too slow as a popular new feature made each server's configuration data larger, so requests timed out, servers retried, and the retries kept it overloaded. Error rates hit about 55%, and services built on DynamoDB, such as SQS, Auto Scaling and CloudWatch, were disrupted.", "url": "https://aws.amazon.com/message/5467D2/", "pub": "Amazon Web Services"}, {"org": "Slack", "date": "Feb 22, 2022", "title": "Slack's 2-22-22 cache and database feedback loop", "text": "Slack was upgrading a background service on its servers in stages, and on the third stage this quietly swapped some of its cache servers for empty new ones. With fewer answers in the cache, a normally hidden, expensive database lookup ran far more often and overloaded the database. The cache could not refill, so the system stayed stuck and many users could not connect until engineers throttled traffic and changed the query.", "url": "https://slack.engineering/slacks-incident-on-2-22-22/", "pub": "Slack Engineering"}, {"org": "Facebook", "date": "Sep 23, 2010", "title": "Facebook's cache-invalidation feedback loop", "text": "An automated system meant to repair bad configuration values in cache saw a new value, written to the persistent store, as invalid. Every client tried to fix it by fetching the value again from the database, the database cluster was buried under the queries, and every error made clients delete the cache key and query again. Facebook had to stop all traffic to that database cluster, which meant turning the site off.", "url": "https://engineering.fb.com/2010/09/23/uncategorized/more-details-on-today-s-outage/", "pub": "Facebook Engineering (Robert Johnson), Sept 23, 2010"}]}, "n-plus-one": {"h": "One query per row, thousands of times", "c": [{"org": "GitLab", "date": "Feb 20, 2026", "title": "GitLab's search-index job runs about 5,000 queries per batch", "text": "A background job on GitLab.com updated storage figures for up to 1,000 search indexes per run. For each index it loaded the related node record separately and ran more queries, about 5,000 per run. Single runs took over 30 minutes, so other jobs queued behind it and missed their targets, and search-related performance degraded for several teams. GitLab's fix loads the related records in grouped queries, cutting a run to roughly 1,000 queries, though the worker was still slow enough to trigger a follow-up incident in March.", "url": "https://gitlab.com/gitlab-com/gl-infra/production/-/work_items/21344", "pub": "GitLab production incident tracker (#21344)"}]}, "herd": {"h": "Every cache entry rebuilt at once", "c": [{"org": "GitHub", "date": "Mar 3, 2026", "title": "A deploy makes every user's settings cache expire at once", "text": "GitHub deployed a change meant to reduce the heavy write load on its user settings cache. A bug in that change made every user's cache entry expire, get recalculated and get rewritten at the same time. The surge of writes caused replication delays that cascaded through the platform, and at the peak about 40% of github.com requests and 43% of API requests failed. GitHub rolled the deploy back, and a similar cache change had caused two incidents on Feb 9.", "url": "https://github.blog/news-insights/company-news/github-availability-report-march-2026/", "pub": "GitHub Blog, availability report for March 2026"}]}, "crawlers": {"h": "The crawlers don’t ask for the same page twice", "c": [{"org": "GitLab", "date": "Oct 6, 2026", "title": "Anonymous crawlers exhaust GitLab's Git storage on merge-request diffs", "text": "GitLab saw anonymous crawlers walking merge-request diff pages of one public repository at a time, from roughly 12,000 to 17,000 different IPs per burst. Each diff is built by GitLab's Git storage service, and anonymous and signed-in users shared the same small request budget per repository. The crawlers used it up, so signed-in users of the crawled repository got HTTP 503 errors on their diffs. GitLab added a separate, smaller budget for anonymous requests so they are shed first.", "url": "https://gitlab.com/gitlab-com/gl-infra/production/-/work_items/23112", "pub": "GitLab production change request #23112"}, {"org": "Wikimedia Foundation", "date": "Apr 1, 2025", "title": "Bots read the long tail, which caches can't absorb", "text": "Wikimedia reported that crawler bots read large numbers of pages, including the unpopular ones, which are less likely to sit in the regional caches. Those requests travel to the core data centers, which is far more expensive. Bots made up about 35% of pageviews but at least 65% of the most expensive traffic. The Foundation's site reliability team has to block overwhelming crawler traffic before it affects readers.", "url": "https://diff.wikimedia.org/2025/04/01/how-crawlers-impact-the-operations-of-the-wikimedia-projects/", "pub": "Wikimedia Diff"}]}, "reactive": {"h": "When every thread is waiting", "c": [{"org": "CircleCI", "date": "Jul 2, 2026", "title": "CircleCI's API runs out of threads waiting on a slow data service", "text": "CircleCI ran a data deletion job just as customers deleted many projects, and a data service behind its API slowed down. The API's connections to that service had no timeout for slow responses, so requests kept waiting and used up all the available threads. With none left, the request routing layer could not serve anything else. Customers could not log in, load the UI or start pipelines for about an hour and a half. Engineers scaled up the services and cancelled the maintenance job.", "url": "https://discuss.circleci.com/t/post-incident-report-july-2-2026-outage-impacting-web-experience-and-pipelines-starting/54759", "pub": "CircleCI Discuss, Jul 10, 2026"}, {"org": "Canva", "date": "Nov 12, 2024", "title": "A lock on Canva's event-loop threads meets a 1.5 million requests a second spike", "text": "Canva's API Gateway runs on Netty, an event-loop design where code on the event loop threads must never block. A telemetry change had added a lock that was taken every time a metric was recorded, and under load that contention cut how many requests each gateway task could handle. Then 270,000 browsers that had been waiting on one stalled file were released at once, sending 1.5 million requests a second, three times the usual peak. The gateway tasks ran out of memory and canva.com was down for about 50 minutes.", "url": "https://www.canva.dev/blog/engineering/canva-incident-report-api-gateway-outage/", "pub": "Canva Engineering Blog, Dec 20, 2024"}]}, "lead-storm": {"h": "Our own clients can be the attack", "c": [{"org": "GitHub", "date": "Aug 17, 2026", "title": "A latent client retry bug amplifies GitHub's authentication overload", "text": "A new traffic peak pushed one GitHub datacenter's load balancers past their limits, and a service-mesh sidecar hit its concurrency limit without scaling up. Authentication slowed and failed across issues, pull requests, APIs, Actions and Copilot. GitHub says a latent client retry bug sharply amplified traffic to one internal authentication endpoint, and clients were not bound enough to keep a partial degradation from becoming a broader overload. Engineers reduced gateway retries, blocked the retry-triggering requests and ramped traffic back up gradually.", "url": "https://github.blog/news-insights/company-news/github-availability-report-august-2026/", "pub": "GitHub Blog, availability report August 2026"}, {"org": "Cloudflare", "date": "Sep 12, 2025", "title": "Cloudflare's own dashboard overwhelms its Tenant Service API", "text": "A bug in Cloudflare's dashboard made each page load call its Tenant Service API many times instead of once, and retry failed calls. That service was also being updated, and it became overwhelmed. Because it is part of API request authorization, other APIs returned 5xx errors too. After engineers restarted it, every open dashboard re-authenticated at once and overloaded it again. Cloudflare said it would add random delays to dashboard retries to spread them out.", "url": "https://blog.cloudflare.com/deep-dive-into-cloudflares-sept-12-dashboard-and-api-outage/", "pub": "Cloudflare Blog, Sep 13, 2025"}]}, "xz": {"h": "The release came from someone you trusted", "c": [{"org": "event-stream (npm)", "date": "Nov 26, 2018", "title": "New maintainer slipped wallet-stealing code into event-stream", "text": "A new maintainer of event-stream, a Node.js streaming library, added a small dependency called flatmap-stream in September 2018. A version of that dependency carried hidden code aimed at one app: when developers built the Copay bitcoin wallet, it altered the wallet's code so that versions 5.0.2 through 5.1.0 would send account details and private keys from wallets holding more than 100 bitcoin or 1,000 Bitcoin Cash to the attacker. npm removed the malicious packages in November 2018.", "url": "https://blog.npmjs.org/post/180565383195/details-about-the-event-stream-incident", "pub": "npm Blog, Nov 27, 2018"}, {"org": "SolarWinds", "date": "Dec 14, 2020", "title": "Orion build system compromised to ship a backdoor in updates", "text": "SolarWinds found that attackers had compromised the build system for its Orion products and inserted a vulnerability into updates released between March and June 2020. The malicious code was not in the source code repository; it was added during the build, so customers who downloaded or updated Orion in that window received it. SolarWinds notified about 33,000 active Orion maintenance customers and estimated that fewer than 18,000 had installed an affected version.", "url": "https://www.sec.gov/Archives/edgar/data/1739942/000162828020017451/swi-20201214.htm", "pub": "SolarWinds Form 8-K, SEC, Dec 14, 2020"}, {"org": "axios", "date": "Mar 31, 2026", "title": "Socially engineered maintainer's account published poisoned axios", "text": "After a social engineering campaign of about two weeks, attackers put remote-access malware on the axios lead maintainer's computer and took his npm credentials. They published axios 1.14.1 and 0.30.4, which added a new dependency, plain-crypto-js, that installed a remote access trojan on macOS, Windows and Linux. The versions were live for about three hours. When users filed issues, the attacker deleted them from the compromised account; another collaborator contacted npm.", "url": "https://github.com/axios/axios/issues/10636", "pub": "axios post-mortem, Apr 2, 2026"}]}};
 
 /* ---------- presenter link: one window shows the stage, the other drives it ---------- */
 const MODE=(()=>{const m=/^#(audience|presenter)\b/.exec(location.hash);if(m)window.name='hib-'+m[1];return(/^hib-(audience|presenter)$/.exec(window.name)||[])[1]||''})();
@@ -2298,7 +2648,7 @@ const start=scenes.findIndex(d=>d.key===location.hash.replace(/^#((audience|pres
 if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!MODE)setPlay(false);
 if(MODE)document.body.classList.add(MODE);
 $('#notes').hidden=!P;
-if(P)$('.keys').textContent='← → scene · ↓ ↑ story · 1–7 jump · 0 / 9 who am I · X real outages · Space pause · R restart · F full screen (press it in the audience window)';
+if(P)$('.keys').textContent='← → scene · ↓ ↑ story · 1–9 jump · 0 / 9 who am I · X real outages · Space pause · R restart · F full screen (press it in the audience window)';
 $('#pv').textContent=P?'Open the audience screen':'Presenter view';
 $('#pv').onclick=()=>{const w=window.open(location.href.split('#')[0]+'#audience/'+scenes[cur].key,'hib-audience');link.add(w);
   if(!P){window.name='hib-presenter';location.hash='presenter/'+scenes[cur].key;location.reload()}};
