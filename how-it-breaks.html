@@ -1523,8 +1523,8 @@ const scenes=[
  onToggle(k,a){a.s.toggled(k)},
  frame(a){a.s.tick()}},
 
-{key:'retry-storm',seg:'Segment 4',tab:'Retries',title:'Retry storm',
- say:'Payments has a 6-second hiccup. The gateway, Orders and the customer’s app each try a call up to 4 times. The retries keep Payments down after the hiccup ends.',
+{key:'retry-storm',seg:'Segment 4',tab:'Retries',title:'The hiccup that won’t end',
+ say:'Payments has a 6-second hiccup. The hiccup ends, and Payments stays down. What is keeping it down?',
  foot:'Payments handles 8 requests a second; over that, every request times out. Amber dots are retries. A new customer clicks every 0.7 seconds.',
  toggles:[{k:'backoff',label:'Backoff with jitter'},{k:'one',label:'Retry at one layer only'},{k:'breaker',label:'Circuit breaker in Orders'}],
  actions:[{k:'hiccup',label:'Payments hiccup (6 s)',fn(a){a.s.down=a.clock()+6000}}],
@@ -1738,8 +1738,8 @@ const scenes=[
  onToggle(k,a){a.s.toggled(k)},
  frame(a){a.s.tick()}},
 
-{key:'dual-write',seg:'Segment 5',tab:'Dual write',title:'Dual write',
- say:'Save the order, then publish the event. If the process dies between the two lines, Inventory never hears about the order.',
+{key:'dual-write',seg:'Segment 5',tab:'Dual write',title:'The order nobody shipped',
+ say:'Now and then an order is saved, the customer gets a confirmation, and Inventory never hears about it. No error anywhere. How can that happen?',
  foot:'Crash rate exaggerated to 30% so you can see it happen.',
  groups:[{title:'The room’s fix',items:[
   {k:'pubfirst',key:'P',label:'Publish first, then save',toggle:1},
@@ -1808,8 +1808,8 @@ const scenes=[
  },
  onToggle(k,a){if(a.on[k])this.groups[0].items.forEach(it=>{if(it.k!==k)a.on[it.k]=false});load(cur,true)}},
 
-{key:'duplicates',seg:'Segment 6',tab:'Duplicates',title:'Duplicates and poison messages',
- say:'The relay sends an event, then crashes before marking it sent. On restart it sends it again. Payments charges the card twice.',
+{key:'duplicates',seg:'Segment 6',tab:'Duplicates',title:'Charged twice',
+ say:'A customer was charged twice for one order. Nothing failed and nobody clicked twice. How did that happen?',
  foot:'Press "Send a poison message" to see one bad event block every order behind it.',
  toggles:[{k:'idem',label:'Idempotency key check',rebuild:1},{k:'dlq',label:'Dead-letter queue after 3 tries'}],
  actions:[{k:'poison',label:'Send a poison message',fn(a){a.s.publish({id:'??',poison:true},false)}}],
