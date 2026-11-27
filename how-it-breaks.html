@@ -1567,6 +1567,174 @@ const scenes=[
   else a.status('Payments recovered','ok');
  }},
 
+{key:'lead-storm',under:'retry-storm',seg:'Segment 4 · A true story',tab:'Lead storm',title:'Are we under attack?',
+ say:'Monday morning. Our Lead API is getting hammered: traffic climbs far past normal, and it keeps climbing. Are we under attack? What would you check first?',
+ foot:'An illustration of a true story: the hammering, the duplicate cleanup and the 409 retried forever are real. A lead was worth about $400. Numbers are the model. 2× speed. Blue: first tries. Amber: retries. Green: 201. Red: errors.',
+ groups:[
+  {title:'Run it',items:[{k:'run',key:'M',label:'Run the morning again',fn(a){a.s.rerun(null)}},
+   {k:'up',key:'U',label:'The CRM comes back now',fn(a){a.s.crmBack()}}]},
+  {title:'Investigate',items:[
+   {k:'dash',key:'V',label:'Look at the dashboard',fn(a){a.s.look('dash')}},
+   {k:'logs',key:'L',label:'Read our logs',fn(a){a.s.look('logs')}},
+   {k:'src',key:'S',label:'Who is calling us?',fn(a){a.s.look('src')}},
+   {k:'crm',key:'D',label:'Check the CRM',fn(a){a.s.look('crm')}},
+   {k:'theirs',key:'C',label:'Read their retry code',fn(a){a.s.look('theirs')}},
+   {k:'table',key:'G',label:'Check the leads table',fn(a){a.s.look('table')}},
+   {k:'contract',key:'K',label:'Find the service contract',fn(a){a.s.look('contract')}}]},
+  {title:'The room’s fix',items:[
+   {k:'backoff',key:'B',label:'Exponential backoff on our retries',toggle:1},
+   {k:'their',key:'J',label:'Ask team B to back off too',toggle:1},
+   {k:'idem',key:'I',label:'Idempotency: one lead per lead ID',toggle:1},
+   {k:'codes',key:'E',label:'Real status codes (409 Duplicate)',toggle:1},
+   {k:'contract',key:'P',label:'Publish the service contract',toggle:1}]}],
+ build(a){
+  const s=a.s,o=a.on,{panel,note,box,row,verdict}=caseKit(a,s),DT=.1,NEW=50,OUT0=5,UP=45,TRY=8,RT=4,LOOP=.25,TO=.6,REC=15,VERDICT_AT=90,VALUE=400;
+  const nf=n=>Math.round(n).toLocaleString('en-CA'),usd=n=>'$'+nf(n);
+  const hms=t=>{const x=Math.floor(9*3600+t);return[Math.floor(x/3600),Math.floor(x/60)%60,x%60].map(v=>String(v).padStart(2,'0')).join(':')};
+  const clockT=a.text(620,70,'','watch');clockT.setAttribute('text-anchor','middle');
+  const part=a.node('part',190,200,'Unknown callers',{w:300,sub:''});
+  const api=a.node('api',620,200,'Our Lead API',{w:300,sub:''});
+  const crm=a.node('crm',1050,200,'CRM',{w:240,sub:''});
+  a.edge('part','api');a.edge('api','crm');
+  s.found={};
+  const found=k=>{if(s.found[k])return false;s.found[k]=true;if(k==='src')part.g.querySelector('.nlabel').textContent='Team B forwarder';return true};
+  const FIX={backoff:'Our backoff',their:'Their backoff',idem:'Idempotency',codes:'409',contract:'Contract'};
+  const CH={first:['part','api','req'],rt:['part','api','retry'],crm:['api','crm','req'],ok:['api','part','ok'],bad:['api','part','bad']};
+  const acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
+  const emit=()=>{for(const k in acc){const[f,to,cls]=CH[k],n=Math.min(14,Math.ceil(acc[k]/12));
+   for(let i=0;i<n;i++)a.send(f,to,{cls,r:6,spread:26,dur:520,delay:i*16});delete acc[k]}};
+  const rnd=()=>{s.seed=(Math.imul(s.seed,1664525)+1013904223)>>>0;return s.seed/4294967296};
+  const rate=k=>s.w.reduce((x,w)=>x+w[k],0);
+  const crmUp=t=>!(t>=OUT0&&t<s.upAt),recovering=t=>t>=s.upAt&&t<s.upAt+REC;
+  s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,seed:20231009,carry:0,next:48210,leads:[],upAt:UP,w:[],bins:[],bin:{n:0,inc:0},
+   created:0,dups:0,lost:0,peak:0,spam:0,spamN:0,stopped:false,n:0,last:{}})};
+  s.crmBack=()=>{if(s.t>=OUT0&&s.t<s.upAt){s.upAt=s.t;a.pop('crm','back up','ok')}};
+  const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;const up=crmUp(t),rec=up&&recovering(t);
+   for(s.carry+=NEW*DT;s.carry>=1;s.carry--)s.leads.push({id:s.next++,tries:0,due:t,loop:rnd()<LOOP,created:0,done:false,code:0});
+   let inc=0,rt=0,calls=0,ok=0,bad=0;
+   for(const L of s.leads){if(L.due>t)continue;inc++;if(L.tries)rt++;let res;
+    if(!up){calls+=o.backoff?2:5;res=500}
+    else{calls++;
+     if(o.idem&&L.created)res=o.codes?409:500;
+     else{L.created++;s.created++;if(L.created>1)s.dups++;res=rec&&rnd()<TO?0:201}}
+    L.code=res;
+    if(res===201||(res===409&&o.contract)){L.done=true;ok++;continue}
+    bad++;L.tries++;
+    /* team B: anything but 201 is a failure; 8 tries 4 s apart, and its "priority" leads keep looping until a 201 */
+    if(L.tries<TRY||L.loop)L.due=t+(o.their?Math.min(60,RT*2**(L.tries-1)):RT);
+    else{L.done=true;if(!L.created)s.lost++}}
+   s.leads=s.leads.filter(L=>!L.done);
+   s.w.push({inc,rt,calls,ok,bad});if(s.w.length>10)s.w.shift();
+   put('first',inc-rt);put('rt',rt);put('crm',calls);put('ok',ok);put('bad',bad);
+   const r=rate('inc');if(!up)s.peak=Math.max(s.peak,r/NEW);
+   if(t>=VERDICT_AT-15&&t<VERDICT_AT){s.spam+=r/NEW;s.spamN++}
+   const bn=s.bin;bn.inc+=inc;bn.n++;
+   if(bn.n===10){s.bins.push({t:Math.floor(t-DT+1e-9),inc:bn.inc});s.bin={n:0,inc:0};if(s.panelKind==='dash')drawDash()}
+   const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;const stuck=s.leads.filter(L=>L.created&&L.code).length;
+    const[m,tone,sub]=s.dups?['✗','bad',`${nf(s.dups)} duplicate leads`]:stuck?['✗','bad',`team B loops on ${nf(stuck)} leads forever`]
+     :s.peak>5?['~','warn',`still ${Math.round(s.peak)}× traffic in the outage`]:['✓','ok','each lead once, the retries stop'];
+    note(m,tone,p.l,sub)}
+   if(t>VERDICT_AT+30)s.stopped=true;
+   if(++s.n%4===0)emit()};
+  a.every(50,step);
+  const drawDash=()=>{box('Dashboard · requests a second to our Lead API');
+   const X0=170,X1=1200,Y0=840,Y1=560,T1=Math.max(100,s.t),toX=t=>X0+t/T1*(X1-X0),top=Math.max(400,...s.bins.map(b=>b.inc))*1.1,toY=v=>Y0-Math.min(v,top)/top*(Y0-Y1);
+   [0,Math.round(top/2/100)*100].forEach(v=>{mk('line',{x1:X0,x2:X1,y1:toY(v),y2:toY(v),class:'grid'},panel);mk('text',{x:X0-14,y:toY(v)+6,class:'axis'},panel).textContent=nf(v)});
+   mk('line',{x1:X0,x2:X1,y1:toY(NEW),y2:toY(NEW),class:'cap'},panel);mk('text',{x:X1,y:toY(NEW)-10,class:'axis'},panel).textContent=`normal ${NEW}/s`;
+   [0,30,60,90].forEach(t=>{if(t<=T1)mk('text',{x:toX(t)+28,y:Y0+28,class:'axis'},panel).textContent=hms(t).slice(3)});
+   mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.inc)}`).join(' '),class:'line-off'},panel)};
+  const lbl=(y,t,cls='logq')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
+  const sample=()=>s.leads.find(L=>L.tries>1)||s.leads[0];
+  s.look=k=>{s.panelKind=k;const t=s.t,up=crmUp(t),r=rate('inc');
+   if(k==='dash'){drawDash();
+    if(t>OUT0+6&&!up&&found('dash')){note('•','bad',`Traffic ${Math.round(r/NEW)}× normal`,`${nf(r)}/s against ${NEW}/s normal`);
+     a.say(`${Math.round(r/NEW)} times the usual traffic, and still rising. An attack? Or something we did? What next?`)}}
+   if(k==='logs'){box('Our logs · POST /leads');const L=sample(),T=hms(t);
+    if(!up&&t>=OUT0){
+     lbl(570,`${T}  POST /leads lead=L-${L?L.id:48300}  try ${L?Math.max(1,L.tries):3}`);
+     lbl(610,`${T}    → CRM create lead: timeout after 2 s   (our retry ${o.backoff?'1/2, backing off 400 ms':'1/5'})`,'logq bad');
+     lbl(650,`${T}    → CRM create lead: timeout after 2 s   (our retry ${o.backoff?'2/2':'2/5 … 5/5'})`,'logq bad');
+     lbl(690,`${T}  ← 500 Service Exception`,'logq bad');
+     verdict(o.backoff?'We back off now. The requests still pour in.':`We call the CRM ${o.backoff?2:5} times for every request.`);
+     if(found('logs')){note('✓','ok',o.backoff?'We back off already':'We retry every lead 5×',o.backoff?'2 CRM calls a lead, spread out':'5 CRM calls a request, no backoff');
+      if(found('crm'))note('✓','ok','The CRM is down','every lead create times out');
+      a.say(o.backoff?'We back off, yet the traffic keeps climbing. Where does it come from?':'Leads aren’t created because the CRM is down, and we retry five times on the spot. Is that the storm?')}}
+    else if(t<OUT0)lbl(600,`${T}  POST /leads → 201 Created`,'logq good');
+    else{const dup=s.leads.find(L=>L.code===409||L.code===500);
+     if(dup){lbl(570,`${T}  POST /leads lead=L-${dup.id}  try ${dup.tries}`);
+      lbl(610,`${T}  ← ${dup.code===409?'409 Duplicate: lead already exists':'500 Service Exception (lead already exists)'}`,'logq bad');
+      lbl(650,`${T}  POST /leads lead=L-${dup.id}  try ${dup.tries+1}`);lbl(690,`${T}  ← ${dup.code===409?'409 Duplicate':'500 Service Exception'}`,'logq bad');
+      verdict('The same lead, again and again. It already exists.');
+      if(s.found.table&&found('loop'))note('•','bad',`${dup.code} retried forever`,`a ${dup.code} never becomes a 201`)}
+     else{lbl(600,`${T}  POST /leads lead=L-${s.next-1}  → 201 Created`,'logq good');verdict(o.idem?'Each lead ID is created once.':'Every request creates a lead, retries too.')}}}
+   if(k==='src'){box('Who is calling POST /leads · last minute');
+    const B=r?Math.min(.99,1-NEW*.03/r):0;
+    row(570,'team-b-forwarder/2.3 (10.4.2.17)',`${Math.round(B*100)}%`,B>.5?'bad':'',B);
+    row(625,'Web forms and partners',`${Math.round((1-B)*100)}%`,'',1-B);
+    row(680,'Distinct lead IDs',nf(Math.min(s.next-48210,s.leads.length+NEW*60)),'');
+    verdict(t>OUT0?'Not an attack: the same leads, sent again by another team’s service.':'Normal traffic.');
+    if(t>OUT0+6&&found('src')){note('✓','ok','Not an attack: team B',`${Math.round(B*100)}% of calls are their forwarder`);
+     a.say('It’s team B’s lead forwarder, resending leads we failed. Why won’t it stop?')}}
+   if(k==='crm'){box('CRM');
+    row(570,'Status',!up&&t>=OUT0?'down: every create times out':recovering(t)?'back, slow while catching up':'up',!up&&t>=OUT0?'bad':recovering(t)?'warn':'ok');
+    row(625,'Our calls a second',nf(rate('calls')),rate('calls')>NEW*3?'bad':'');
+    row(680,'Leads created today',nf(s.created),'');
+    verdict(!up&&t>=OUT0?'The real root cause. Everything else is a reaction to it.':recovering(t)?'Slow replies: some creates succeed after the caller gave up.':'Healthy.');
+    if(!up&&t>=OUT0&&found('crm'))note('✓','ok','The CRM is down','every lead create times out')}
+   if(k==='theirs'){box('Team B · LeadForwarder.java');
+    const L=[['// a lead is worth $400: never lose one',''],
+     ['for (int attempt = 1; attempt <= 8; attempt++) {',''],
+     ['  Response res = leadApi.post(lead);',''],
+     ['  if (res.status() == 201) return;'.padEnd(46)+'// anything else = failure','bad'],
+     [o.their?'  sleep(backoff(attempt));'.padEnd(46)+'// 4 s, 8 s, 16 s … 60 s':'  sleep(4_000);'.padEnd(46)+'// no backoff, no jitter',o.their?'ok':'bad'],
+     ['}',''],
+     ['if (lead.isPriority()) requeue(lead);'.padEnd(46)+'// loops until a 201','bad']];
+    L.forEach(([x,c],i)=>{mk('text',{x:70,y:556+i*36,class:'code '+c},panel).textContent=x});
+    verdict(`Gave up on ${nf(s.lost)} leads so far: ${usd(s.lost*VALUE)}.`);
+    if(found('theirs')){note('✓','ok','8 tries, no backoff','priority leads loop until a 201');
+     a.say('Team B did a great job not losing $400 leads. Every failed lead comes back 8 times, and the failures keep growing. Now: the CRM comes back (U). What happens?')}}
+   if(k==='table'){box('Leads table');
+    lbl(560,'SELECT lead_id, count(*) FROM leads GROUP BY lead_id HAVING count(*) > 1;','code');
+    if(!s.created||t<s.upAt){row(640,'Duplicates','none yet: nothing gets created','');verdict('Wait for the CRM to come back.')}
+    else{row(640,'Leads created',nf(s.created),'');row(695,'Duplicate rows',nf(s.dups),s.dups?'bad':'ok');
+     row(750,'Cleanup',s.dups?'by hand, lead by lead':'nothing to do',s.dups?'bad':'ok');
+     verdict(s.dups?'Every retry that finally got through created a lead.':o.idem?'One row per lead ID, whatever the retries do.':'Clean, so far.');
+     if(s.dups&&found('table')){note('✓','ok','Duplicates everywhere',`${nf(s.dups)} extra leads to clean up`);
+      a.say('Each retry that reached the CRM created another lead. Nothing knew it was the same lead. What would stop that?')}}}
+   if(k==='contract'){box('The service contract for POST /leads');
+    row(570,'Published spec',o.contract?'201 Created · 409 already exists':'none',o.contract?'ok':'bad');
+    row(625,'What team B expects',o.contract?'201 or 409 both mean done':'201, anything else = retry',o.contract?'ok':'bad');
+    row(680,'What we return now',o.codes?'201, 409, 400, 503':o.idem?'201 or 500':'201 or 500','');
+    row(735,'Where changes are announced',o.contract?'the spec, with contract tests':'nowhere',o.contract?'ok':'bad');
+    verdict(o.contract?'Both teams read the same contract.':'Our API changed. Their expectation didn’t.');
+    if(!o.contract&&found('contract')){note('✓','ok','No contract anywhere','they expect 201, retry anything else');
+     a.say(o.codes?'We added 409 and nobody told team B. To them, a 409 is a failure: retry, forever.':'There is no contract. Team B coded against what they saw: a 201. Any change we make to our responses becomes their outage.')}}};
+  const label=()=>{const l=Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]);let j=l.join(' + ');if(j.length>27)j=l.join('+');return j.length>27?j.slice(0,26)+'…':j};
+  s.rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same morning, same CRM outage, with the fix. Watch what happens after the CRM comes back.')};
+  s.toggled=k=>s.rerun(Object.keys(FIX).some(x=>o[x])?label():null);
+  s.tick=()=>{const t=s.t,up=crmUp(t),rec=up&&recovering(t),r=rate('inc'),calls=rate('calls');clockT.textContent=hms(t);
+   const stuck=s.leads.filter(L=>L.created&&L.code).length;
+   part.sub(t<OUT0?`${NEW} leads/s`:`${nf(r)} requests/s`);part.state('hot',r>NEW*2);
+   api.sub(`${nf(r)}/s in · ${nf(calls)} CRM calls/s`);api.state('hot',r>NEW*2);
+   crm.sub(s.found.crm?(!up&&t>=OUT0?'down':rec?'catching up, slow':'up'):'');crm.state('hot',!up&&t>=OUT0);
+   a.stat('in','Requests to us a second',`${nf(r)}/s`,r>NEW*2?'bad':'ok');
+   a.stat('calls','Our calls to the CRM a second',`${nf(calls)}/s`,calls>NEW*3?'bad':'');
+   a.stat('made','Leads created',nf(s.created),'');
+   if(s.found.table)a.stat('dups','Duplicate leads',nf(s.dups),s.dups?'bad':'ok');
+   if(s.found.theirs)a.stat('lost','Leads team B gave up on',`${nf(s.lost)} · ${usd(s.lost*VALUE)}`,s.lost?'bad':'ok');
+   if(t<OUT0)a.status('A normal morning','');
+   else if(!up)a.status(s.found.src?'Team B’s retries are hammering us':`Traffic ${Math.max(1,Math.round(r/NEW))}× normal. Are we under attack?`,'bad');
+   else if(t>s.upAt+REC&&stuck)a.status(s.found.contract||s.found.loop?'Team B retries a lead that already exists, forever':'Constant traffic from team B, and it never stops','bad');
+   else if(s.dups&&s.found.table)a.status(`${nf(s.dups)} duplicate leads to clean up`,'warn');
+   else if(s.dups||rec)a.status('The CRM is back. Leads are being created!','ok');
+   else a.status('Calm: every lead created once','ok')};
+  s.run();
+  box('');mk('text',{x:638,y:690,class:'pverdict'},panel).textContent='Ask the room: what would you check first?';
+  panel.lastChild.setAttribute('text-anchor','middle');
+ },
+ onToggle(k,a){a.s.toggled(k)},
+ frame(a){a.s.tick()}},
+
 {key:'dual-write',seg:'Segment 5',tab:'Dual write',title:'Dual write',
  say:'Save the order, then publish the event. If the process dies between the two lines, Inventory never hears about the order.',
  foot:'Crash rate exaggerated to 30% so you can see it happen.',
@@ -1792,6 +1960,16 @@ const HINTS={
   backoff:['✓','Retries spread out in time instead of hitting together, so Payments stays under 8 a second and recovers. One click can still cause up to 64 requests; retrying at one layer only is the cleaner fix.'],
   one:['✓','Retry only at the edge: at most 4 requests per click instead of 4 × 4 × 4 = 64.'],
   breaker:['✓','After 5 failures in 2 s, Orders stops calling Payments for 5 s and fails fast. Then one test request goes through: if it works the circuit closes, if not it stays open 5 s more. That gives Payments room to recover.']},
+ 'lead-storm':{
+  backoff:['~','Our calls to the CRM drop from 5 to about 2 a request, which is right to do. The storm doesn’t move: it comes from team B, not from us.'],
+  their:['~','Team B backs off: the outage traffic shrinks a lot. Their priority leads still loop until a 201, just more slowly.'],
+  idem:['~','Each lead ID is created once: no duplicates. But a lead that already exists now gets an error, never a 201, and team B’s loop never ends.'],
+  codes:['~','409 Duplicate tells the truth instead of a 500. It changes nothing for team B until they know what a 409 means.'],
+  contract:['✓','A published contract: 201 created, 409 already exists, both mean done. With idempotency and 409 the retries stop. With team B’s backoff too, the outage stays quiet.'],
+  _more:[['✓','A retry budget and a dead-letter queue','Cap the tries and park the rest for a person: a $400 lead waits instead of hammering or getting lost.'],
+   ['✓','Contract tests','Consumer-driven contract tests (Pact) fail the build when our responses change under team B.'],
+   ['~','Rate-limit or block the caller','Protects us during the storm. Team B’s leads still pile up and still loop.']],
+  _note:'Every team did the right thing locally: we backed off, team B never wanted to lose a $400 lead, we added idempotency and honest status codes. What failed was the agreement between the teams, which only existed in people’s heads. The CRM comes back on its own at 09:00:45; U brings it back early.'},
  'dual-write':{
   pubfirst:['✗','A crash after the publish leaves an event for an order that never existed. Inventory reserves stock for a ghost.'],
   xa:['✗','Kafka doesn’t take part in an XA transaction with Postgres, and two-phase commit couples both systems’ availability.'],
