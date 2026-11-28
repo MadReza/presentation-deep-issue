@@ -188,7 +188,10 @@ body.audience #me .mectl{display:none}
 .panelbox{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
 .ptitle{font:800 24px var(--display);fill:var(--ink)}
 .pmetric{font:400 19px var(--body);fill:var(--ink)} .pmono{font:500 15px var(--mono);fill:var(--ink)}
-.pval{font:500 22px var(--mono);fill:var(--ink)} .pval.ok{fill:var(--ok)} .pval.bad{fill:var(--bad)}
+.pval{font:500 22px var(--mono);fill:var(--ink)} .pval.ok{fill:var(--ok)} .pval.bad{fill:var(--bad)} .pval.amber{fill:var(--warn)}
+.cbadge rect{fill:var(--node);stroke:var(--line);stroke-width:2.5} .cbadge text{font:500 16px var(--mono);fill:var(--ink);text-anchor:middle}
+.cbadge.ok rect{stroke:var(--ok)} .cbadge.ok text{fill:var(--ok)} .cbadge.warn rect{stroke:var(--warn)} .cbadge.warn text{fill:var(--warn)} .cbadge.bad rect{stroke:var(--bad);stroke-width:3.5} .cbadge.bad text{fill:var(--bad)}
+.p.old{fill:var(--warn)}
 .pverdict{font:700 24px var(--body);fill:var(--ink)}
 .tb-app{fill:var(--cut)} .tb-net{fill:var(--warn)} .tb-db{fill:var(--ok)}
 .cmark{font:700 22px var(--body);fill:var(--muted)} .cmark.ok{fill:var(--ok)} .cmark.bad{fill:var(--bad)} .cmark.warn{fill:var(--warn)}
@@ -981,7 +984,7 @@ const scenes=[
 
 {key:'crawlers',under:'herd',seg:'Segment 2 · A true story',tab:'Crawlers',title:'10,000 stores, one pricing service',
  say:'10,000 dealer websites. Every car’s price is built from stacked deals: OEM, federal, Quebec, city, dealer, seasonal, “first 10 buyers”. Shoppers filter by body type, colour, price and features. At 14:00 the crawlers arrive, on every store at once. What would you check first?',
- foot:'An illustration of a true story: the crawlers, the stacked deals and the struggling pricing service are real; the CDN fixes were proposed, never shipped. Numbers are the model. 2× speed. Purple dots: crawlers. Blue: shoppers. Red: failed.',
+ foot:'An illustration of a true story: the crawlers, the stacked deals and the struggling pricing service are real; the CDN fixes were proposed, never shipped. Numbers are the model. 2× speed. Purple dots: crawlers. Blue: shoppers. Red: failed. Amber: shown an old price.',
  groups:[
   {title:'Run it',items:[{k:'run',key:'M',label:'Run the afternoon again',fn(a){a.s.rerun(null)}}]},
   {title:'Investigate',items:[
@@ -990,7 +993,8 @@ const scenes=[
    {k:'svc',key:'D',label:'Check the pricing service',fn(a){a.s.look('svc')}},
    {k:'cache',key:'H',label:'Check the cache',fn(a){a.s.look('cache')}},
    {k:'trace',key:'T',label:'Trace one request',fn(a){a.s.look('trace')}},
-   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}}]},
+   {k:'code',key:'C',label:'Read the code',fn(a){a.s.look('code')}},
+   {k:'copies',key:'S',label:'Compare one price everywhere',fn(a){a.s.look('copies')}}]},
   {title:'The room’s fix',items:[
    {k:'block',key:'B',label:'Block crawler IPs',toggle:1},
    {k:'pods',key:'P',label:'Autoscale pods (up to 20)',toggle:1},
@@ -1010,19 +1014,33 @@ const scenes=[
   const db=a.node('db',1130,120,'Postgres',{kind:'db',w:200,h:120,sub:'cars + deals'});
   const es=a.node('es',580,390,'Search nodes',{w:220,h:96,sub:'one per store'});
   const viaE=[a.edge('bots','site'),a.edge('users','site')],cdnE=[a.edge('bots','cdn'),a.edge('users','cdn'),a.edge('cdn','site')];a.edge('site','price');a.edge('price','db');const esE=a.edge('site','es',{dashed:1});
+  const badge=(n,y)=>{const g=mk('g',{class:'cbadge'},n.g);mk('rect',{x:n.x-86,y:y-13,width:172,height:26,rx:13},g);const t=mk('text',{x:n.x,y:y+6},g);
+   return{g,set(txt,tone){if(t.textContent!==txt)t.textContent=txt;const c='cbadge '+tone;if(g.getAttribute('class')!==c)g.setAttribute('class',c)}}};
+  const badges={db:badge(db,200),price:badge(price,price.y+price.h/2),site:badge(site,site.y+site.h/2),cdn:badge(cdn,cdn.y+cdn.h/2),es:badge(es,es.y+es.h/2)};
   const FIX={block:'Block IPs',pods:'Autoscale',bigc:'Bigger cache',cdn:'CDN',es:'Search node per store',json:'Browser filters'};
+  const T0=40,OLD=43990,NEW=42490,STORES_HIT=3000,REBUILD_RATE=50,PLACE_IN_QUEUE=250,PTTL=60,STTL=30,SHARE_HIT=.3;
+  const QUEUE=STORES_HIT/REBUILD_RATE,RB=T0+PLACE_IN_QUEUE/REBUILD_RATE;
+  const usd=v=>`$${nf(v)}`,ago=x=>x<60?`${Math.floor(x)} s`:`${Math.floor(x/60)} min`;
+  const prebuilt=()=>o.cdn||o.es||o.json,truth=t=>t>=T0?NEW:OLD,lastFill=(t,ph,ttl)=>ph+Math.floor((t-ph)/ttl)*ttl;
+  const rebuilt=t=>t>=RB?RB:-48*60,priceFill=t=>prebuilt()?rebuilt(t):lastFill(t,-25,PTTL);
+  const copies=t=>{const pf=priceFill(t),sf=lastFill(t,-10,STTL),c=[['price',pf,truth(pf)],['site',sf,truth(priceFill(sf))]];
+   if(o.cdn)c.push(['cdn',rebuilt(t),truth(rebuilt(t))]);if(o.es)c.push(['es',rebuilt(t),truth(rebuilt(t))]);return c.map(([k,f,v])=>({k,f,v}))};
+  const copyTone=(c,t)=>c.v===truth(t)?'ok':t-T0<30?'warn':'bad';
+  const behind=(t,len)=>t<T0?0:Math.max(0,1-(t-T0)/len),priceBehind=t=>behind(t,prebuilt()?QUEUE:PTTL);
+  const siteBehind=t=>{if(t<T0)return 0;let n=0;for(let i=0;i<STTL;i++){const f=t-i-.5;n+=f<T0?1:priceBehind(f)}return n/STTL};
+  const oldShare=t=>{const site=siteBehind(t),q=behind(t,QUEUE),page=o.cdn?q:site,filt=o.es||o.json&&o.cdn?q:site;return SHARE_HIT*(page+filt)/2};
   /* crawler waves: start, end and peak requests a second, repeating every 130 s */
   const WAVES=[[6,26,4200],[34,54,6000],[60,78,3600],[84,104,5400],[110,128,4800]];
   const wave=t=>{if(t<6)return{r:0,ph:-1};const T=6+(t-6)%130,w=WAVES.find(([x,y])=>T>=x&&T<y);if(!w)return{r:120,ph:-1};
    const[x,y,pk]=w;return{r:pk*Math.min(1,(T-x)/2,(y-T)/2)*(1+.12*Math.sin(t*2.3)),ph:T-x}};
   const CH={bq:['bots','site','evt',200],hq:['users','site','req',12],miss:['site','price','req',200],dbq:['price','db','req',200],esq:['site','es','req',200],
-   hok:['site','users','ok',12],hbad:['site','users','bad',12],bok:['site','bots','ok',300],bbad:['site','bots','bad',300],reb:['price','site','ok',10]};
+   hok:['site','users','ok',12],hold:['site','users','old',12],hbad:['site','users','bad',12],bok:['site','bots','ok',300],bbad:['site','bots','bad',300],reb:['price','site','ok',10]};
   const acc={},put=(k,n)=>{if(n>0)acc[k]=(acc[k]||0)+n};
   const emit=()=>{for(const k in acc){const[f,to,cls,per]=CH[k],n=Math.min(14,Math.ceil(acc[k]/per));
    const sw=x=>o.cdn&&x==='site'&&!['miss','esq','reb'].includes(k)?'cdn':x;
    for(let i=0;i<n;i++)a.send(sw(f),sw(to),{cls,r:5,spread:24,dur:480,delay:i*14});delete acc[k]}};
   s.run=()=>{const g=(s.gen||0)+1;Object.assign(s,{gen:g,t:0,pods:2,pend:[],calm:0,blk:false,b:0,h:HUM,load:0,fail:0,hf:0,
-   bins:[],bin:{load:0,in:0,hf:0,h:0,n:0},hTot:0,hFail:0,peak:0,maxPods:2,stopped:false,n:0,oem:false})};
+   bins:[],bin:{load:0,in:0,hf:0,h:0,n:0},hTot:0,hFail:0,peak:0,maxPods:2,stopped:false,n:0,oem:false,old:0,oldNow:0,held:{}})};
   const step=()=>{if(s.stopped)return;const t=s.t+DT;s.t=t;
    const w=wave(t);let b=w.r;
    /* blocking: detection takes 3 s, then the IPs rotate after 4 s */
@@ -1034,7 +1052,7 @@ const scenes=[
    /* cost on the pricing service, per request that misses the cache: a page builds prices; a filter does too, unless prices are prebuilt */
    const pageC=o.cdn?0:1,filtC=o.es?0:o.json?(o.cdn?0:1):o.cdn?.25:1;
    const pre=o.cdn||o.es||o.json;
-   if(pre&&t>=40&&!s.oem){s.oem=true;a.pop('price','OEM rebate: 3,000 stores, 50 a second','warn')}
+   if(t>=T0&&!s.oem){s.oem=true;if(pre)a.pop('site','OEM rebate: 3,000 stores, 50 a second','warn');else a.pop('price','OEM rebate: −$1,500','warn')}
    const reb=pre?30+(t>=40&&t<100?50:0):0;
    const hNeed=hs*.5*(1-hitHP)*(pageC?1:0)+hs*.5*(1-hitHF)*(filtC?1:0);
    const load=hs*.5*(1-hitHP)*pageC+hs*.5*(1-hitHF)*filtC+b*.5*(1-hitB)*pageC+b*.5*(1-hitB)*filtC+reb;
@@ -1047,10 +1065,12 @@ const scenes=[
     if(want<s.pods-1){if(++s.calm>=8&&s.pods>2)s.pods--}else s.calm=0;
     s.maxPods=Math.max(s.maxPods,s.pods)}
    put('bq',b);put('hq',hs);put('miss',load-reb);put('dbq',load);if(o.es)put('esq',(b+hs)*.5);
-   put('hok',h-hfail);put('hbad',hfail);const bNeed=b*.5*(1-hitB)*((pageC?1:0)+(filtC?1:0));put('bok',b-bNeed*fail);put('bbad',bNeed*fail);put('reb',reb);
+   const served=h-hfail,share=oldShare(t);Object.assign(s,{oldNow:share,old:s.old+served*share*DT});
+   for(const c of copies(t)){const was=s.held[c.k];s.held[c.k]=c.v;if(was===OLD&&c.v===NEW&&c.k!=='es')a.pop(c.k,`${usd(OLD)} → ${usd(NEW)}`,'ok')}
+   put('hok',served*(1-share));put('hold',served*share);put('hbad',hfail);const bNeed=b*.5*(1-hitB)*((pageC?1:0)+(filtC?1:0));put('bok',b-bNeed*fail);put('bbad',bNeed*fail);put('reb',reb);
    const bn=s.bin;bn.load+=load*DT;bn.in+=(b+h)*DT;bn.hf+=hfail*DT;bn.h+=h*DT;bn.cap=cap;
    if(t>=6&&t<=VERDICT_AT){s.hTot+=h*DT;s.hFail+=hfail*DT;s.peak=Math.max(s.peak,load)}
-   if(Math.floor(t+1e-9)>Math.floor(t-DT+1e-9)){s.bins.push({t:Math.floor(t-DT+1e-9),load:bn.load,in:bn.in,cap:bn.cap,hf:bn.h?bn.hf/bn.h:0});s.bin={load:0,in:0,hf:0,h:0};if(s.panelKind==='dash')drawDash()}
+   if(Math.floor(t+1e-9)>Math.floor(t-DT+1e-9)){s.bins.push({t:Math.floor(t-DT+1e-9),load:bn.load,in:bn.in,cap:bn.cap,hf:bn.h?bn.hf/bn.h:0});s.bin={load:0,in:0,hf:0,h:0};if(s.panelKind==='dash')drawDash();if(s.panelKind==='copies')drawCopies()}
    const p=s.pending;if(p&&p.gen===s.gen&&t>=VERDICT_AT){s.pending=null;const f=s.hFail/s.hTot;
     const costly=o.es?'10,000 search nodes':o.pods&&s.maxPods>4?`${s.maxPods} pods at peak`:null;
     const[m,tone]=f<.01?(costly?['~','warn']:['✓','ok']):f<.12?['~','warn']:['✗','bad'];
@@ -1068,6 +1088,18 @@ const scenes=[
    mk('polyline',{points:s.bins.map(b=>`${toX(b.t)},${toY(b.load)}`).join(' '),class:'line-off'},panel)};
   const lbl=(y,t,cls='pmono')=>{mk('text',{x:70,y,class:cls},panel).textContent=t};
   const bar=(y,ms,max)=>mk('rect',{x:820,y:y-15,width:Math.max(3,ms/max*360),height:16,rx:3,class:'tb-db'},panel);
+  const LAYER={price:['Pricing service',()=>prebuilt()?'rebuilt on change':'cache, 1 min TTL'],site:['Dealer sites',()=>'page cache, 30 s TTL'],
+   cdn:['CDN',()=>'pushed on change'],es:['Search nodes',()=>'indexed on change']};
+  const copyRow=(y,label,val,tone)=>{mk('text',{x:70,y,class:'pmetric'},panel).textContent=label;mk('text',{x:520,y,class:'pval '+(tone==='warn'?'amber':tone)},panel).textContent=val};
+  const drawCopies=()=>{const t=s.t,now=truth(t),cs=copies(t);box('One car, every copy · store 4821, red truck');
+   copyRow(565,'Postgres · the truth',usd(now),'ok');
+   cs.forEach((c,i)=>{const[name,how]=LAYER[c.k],tone=copyTone(c,t);
+    copyRow(615+i*50,`${name} · ${how()}`,`${usd(c.v)} · ${ago(t-c.f)} old`+(tone==='ok'?'':` · stale ${ago(t-T0)}`),tone)});
+   const late=cs.filter(c=>c.v!==now).map(c=>LAYER[c.k][0]);
+   verdict(t<T0?'Every copy matches Postgres. Wait for a price change.':late.length?`Postgres: ${usd(now)}. Still ${usd(OLD)}: ${late.join(', ')}.`:'Every copy has caught up with Postgres.');
+   if(late.length&&!s.seen.has('copies')){s.seen.add('copies');note('•','warn','Old prices after a rebate',`${late.length} of ${cs.length} copies still say ${usd(OLD)}`);
+    a.say(prebuilt()?'Copies fed by the listener catch up as each store is rebuilt, 50 stores a second. The sites’ 30 s page cache waits until it expires. How does each copy learn a price changed?'
+     :'Postgres has the rebate. The price cache keeps the old price up to a minute, and the sites cache that copy for 30 s more. How does each copy learn a price changed?')}};
   const HOSTS=['maple-ford','rive-sud-toyota','laval-honda','gatineau-ram','mtl-kia','sherbrooke-gm','quebec-hyundai','levis-mazda'];
   const PATHS=['/cars?body=truck&color=red&max=40000','/cars?body=sedan&sort=price','/cars?body=semi&year=2024','/cars?color=white&awd=1','/cars?max=25000&km=50000','/cars/8841'];
   const UAS=['Chrome/131','Chrome/130','Safari/17.6','GPTBot/1.2','Chrome/131','Firefox/133'];
@@ -1113,7 +1145,8 @@ const scenes=[
     L.filter(([t])=>t).forEach(([t,c],i)=>{mk('text',{x:70,y:560+i*38,class:'code '+c},panel).textContent=t});
     verdict(o.cdn||o.es?'Work on change: once per deal change, not once per read.':'Work on read: the price is rebuilt every time anyone looks.');
     if(!s.seen.has(k)){s.seen.add(k);note('✓','ok','Work on read, not on change','prices change a few times a day');
-     a.say('The prices change a few times a day; the pages are read millions of times. Where should the work happen?')}}};
+     a.say('The prices change a few times a day; the pages are read millions of times. Where should the work happen?')}}
+   if(k==='copies')drawCopies()};
   const label=()=>Object.keys(FIX).filter(x=>o[x]).map(x=>FIX[x]).join(' + ');
   s.rerun=l=>{s.run();s.pending=l?{gen:s.gen,l}:null;if(l)a.say('Same afternoon, with the fix. Watch 14:00.')};
   s.toggled=k=>s.rerun(o[k]?label():null);
@@ -1121,6 +1154,8 @@ const scenes=[
    es.g.style.opacity=o.es?1:.25;esE.style.opacity=o.es?1:.25;
    cdn.g.style.opacity=o.cdn?1:0;cdnE.forEach(e=>e.style.opacity=o.cdn?1:0);viaE.forEach(e=>e.style.opacity=o.cdn?0:1);
    site.sub('10,000 stores');
+   badges.db.set(`${usd(truth(t))} · truth`,'');const shown={};
+   copies(t).forEach(c=>{shown[c.k]=true;badges[c.k].set(`${usd(c.v)} · ${ago(t-c.f)}`,copyTone(c,t))});badges.es.g.style.display=shown.es?'':'none';
    price.sub(`${nf(s.load)}/s of ${nf(cap)}/s`);price.state('hot',s.fail>0);
    bots.sub(t<6?'not yet':`${nf(s.b)}/s`);users.sub(`${nf(s.h)}/s`);
    a.stat('in','Requests to the stores',`${nf(s.b+s.h)}/s`,'');
@@ -1128,10 +1163,12 @@ const scenes=[
    a.stat('pods','Pricing pods',String(s.pods)+(s.pend.length?` (+${s.pend.length} starting)`:''),s.pods>4?'warn':'');
    a.stat('fail','Shopper requests failing',pc(s.hf),s.hf>.01?'bad':'ok');
    a.stat('nodes','Search nodes to run',o.es?'10,000':'none',o.es?'warn':'ok');
+   a.stat('old','Shoppers shown an old price',t<T0?'none yet':nf(s.old)+(s.oldNow>.005?` · ${pc(s.oldNow)} now`:''),s.oldNow>.005?'warn':'');
    if(t<6)a.status('A normal afternoon: shoppers only','');
    else if(s.fail&&o.block&&!s.blk&&s.b>200)a.status('Crawlers back on new IPs: shoppers get errors','bad');
    else if(s.fail)a.status('Pricing service overloaded: shoppers get errors','bad');
    else if(o.block&&s.hf>.01)a.status('Some real shoppers are blocked','warn');
+   else if(s.oldNow>.005)a.status('Some shoppers see an old price','warn');
    else if(s.b>200)a.status('Crawlers everywhere, shoppers fine','ok');
    else a.status('Between crawler waves','')};
   s.run();
@@ -2601,13 +2638,13 @@ const HINTS={
   block:['✗','Blocked IPs come back on new ones within seconds: crawlers and AI agents rotate through residential IPs. Some real shoppers share those IPs and get blocked instead.'],
   pods:['~','Pods start in seconds, crawler waves arrive faster. It mostly keeps up, at 10 times the pods, paid for bots. The next, bigger wave breaks it again.'],
   bigc:['✗','10,000 stores × thousands of filter combinations is tens of millions of keys. Crawlers ask for each one once, so twice the cache barely moves a 3% hit rate.'],
-  cdn:['~','Prices are built once, when a deal changes, and every store page comes from the CDN. Crawlers can hit it all day. Filters still reach the backend: cheaper now, but not free.'],
+  cdn:['~','Prices are built once, when a deal changes, and every store page comes from the CDN. Crawlers can hit it all day. Filters still reach the backend: cheaper now, but not free. A price change reaches the CDN when its store is rebuilt, not when a TTL runs out.'],
   es:['~','With the CDN: each store’s filters go to its own small search node, so the backend is safe and one store’s crawlers can’t hurt another. It works, at 10,000 nodes to run, patch and pay for.'],
-  json:['✓','With the CDN: a store has 50 to 2,000 cars, one compressed JSON file of a few hundred KB. The browser filters it in milliseconds, and a crawler downloads one cached file per store.'],
+  json:['✓','With the CDN: a store has 50 to 2,000 cars, one compressed JSON file of a few hundred KB. The browser filters it in milliseconds, and a crawler downloads one cached file per store. Filters and pages now read the same copy, so they show the same price.'],
   _more:[['✓','One shared search cluster with a store field','For stores too big for the browser, or filter pages that must be crawlable: one cluster, a store field and per-store limits. Groups of stores per cluster contain a spike without 10,000 nodes.'],
    ['✓','One URL per filter','Sort the parameters and round prices into bands, so equivalent filter URLs share one CDN entry.'],
    ['~','“First 10 buyers” stays live','A live offer can’t be prebuilt. Show its count from a small live endpoint; claiming it is a real action, and that is where a CAPTCHA and rate limits work.']],
-  _note:'Proposed, never shipped. The shift is from work on read to work on change: prices change a few times a day, pages are read millions of times. An OEM rebate that touches 3,000 stores must rebuild in batches, or it becomes its own spike (see Event storm).'},
+  _note:'Proposed, never shipped. The shift is from work on read to work on change: prices change a few times a day, pages are read millions of times. An OEM rebate that touches 3,000 stores must rebuild in batches, or it becomes its own spike (see Event storm). Every copy is behind Postgres for a while: a TTL copy until it expires, and TTLs stack (1 min + 30 s); a copy fed by the listener until its store is rebuilt, 50 stores a second. S compares one car at every layer.'},
  reactive:{
   pool:['✗','Each thread costs about 1 MB of stack and CPU time to switch between. A few more help; 800 an instance mostly buy context switching.'],
   scale:['~','Twice the instances, twice the threads: it holds. The goal was to cut cost, and this doubles it. Postgres connections double too.'],
